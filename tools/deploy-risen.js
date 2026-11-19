@@ -86,6 +86,12 @@ function tmp(name, content) {
     if (seedTokens) {
       lines.push('RISEN_ACCESS_TOKEN=' + cfg.accessToken);
       lines.push('RISEN_REFRESH_TOKEN=' + cfg.refreshToken);
+    } else {
+      /* 沿用远端凭据：把旧 env 里的 token 行原样带上，免得运行时配置缺失时丢了 token */
+      try {
+        const oldEnv = await exec(conn, 'sudo cat /etc/lichu-risen.env 2>/dev/null || true');
+        oldEnv.split('\n').forEach(l => { if (/^RISEN_(ACCESS|REFRESH)_TOKEN=/.test(l)) lines.push(l.trim()); });
+      } catch (_) {}
     }
     lines.push('RISEN_TENANT_ID=' + (cfg.tenantId || '214'));
     if (cfg.plantId) lines.push('RISEN_PLANT_ID=' + cfg.plantId);
@@ -123,8 +129,9 @@ function tmp(name, content) {
       'WantedBy=multi-user.target'
     ].join('\n') + '\n';
     await put(conn, tmp('lichu-risen.service', unit), '/tmp/lichu-risen.service');
+    /* 只在写入种子凭据时才删运行时配置（上面 if(seedTokens) 已删过）；
+       远端健康沿用旧 token 时保留它，避免每次部署都强制重新登录 */
     await exec(conn, 'sudo mv /tmp/lichu-risen.service /etc/systemd/system/lichu-risen.service && '
-      + 'rm -f ' + DATA_DIR + '/risen.config.json && '          /* 让这次部署的种子凭据生效 */
       + 'sudo systemctl daemon-reload && sudo systemctl enable lichu-risen >/dev/null 2>&1; sudo systemctl restart lichu-risen; sleep 3; systemctl is-active lichu-risen');
     console.log('systemd：' + (await exec(conn, 'systemctl is-active lichu-risen')).trim());
 

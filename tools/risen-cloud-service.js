@@ -35,6 +35,7 @@
  *   · 没配账号密码才需要浏览器登录一次再导出（tools/risen-cloud-token.js）
  *   · 密码错误/账户锁定 → 立即停止自动登录（阻塞状态写进配置文件，重启也不重试），
  *     密码更新后自动恢复；账户锁定 35 分钟后只试一次；POST /risen/relogin 手动重试
+ *   · 登录要求滑块验证码（captcha）→ 同样立即停下并明确提示，不堆错误次数
  *
  *   用法：node tools/risen-cloud-service.js [--port 8097] [--poll 300] [--dir logs/risen]
  * ============================================================ */
@@ -114,9 +115,13 @@ function activeBlock(cfg) {
 function blockMessage(cfg) {
   const b = activeBlock(cfg);
   if (!b) return null;
-  return b.reason === 'locked'
-    ? '日升云账户被锁定（此前密码错误次数过多），已暂停登录，' + new Date(b.retryAfter).toTimeString().slice(0, 5) + ' 后自动试一次；若密码已改请更新服务器密码'
-    : '日升云账号密码不正确，已停止自动重试 —— 更新服务器密码（/etc/lichu-risen.env 的 RISEN_PASSWORD）后自动恢复';
+  if (b.reason === 'locked') {
+    return '日升云账户被锁定（此前密码错误次数过多），已暂停登录，' + new Date(b.retryAfter).toTimeString().slice(0, 5) + ' 后自动试一次；若密码已改请更新服务器密码';
+  }
+  if (b.reason === 'captcha') {
+    return '日升云登录要求滑块验证码，自动登录已暂停 —— 浏览器登录一次后导出 token（node tools/risen-cloud-token.js），或联系厂家对 API 关闭验证码';
+  }
+  return '日升云账号密码不正确，已停止自动重试 —— 更新服务器密码（/etc/lichu-risen.env 的 RISEN_PASSWORD）后自动恢复';
 }
 function setBlock(cfg, reason, msg, retryAfter) {
   cfg.authBlock = { reason: reason, msg: msg, pwHash: pwHash(cfg), at: new Date().toISOString(), retryAfter: retryAfter || 0 };
@@ -129,6 +134,7 @@ function clearBlock(cfg) {
 }
 const isCredErr = msg => /账号密码不正确|密码错误|账号或密码|用户名或密码|password/i.test(String(msg || ''));
 const isLocked = msg => /锁定|locked/i.test(String(msg || ''));
+const isCaptchaErr = msg => /验证码|captcha/i.test(String(msg || ''));
 
 /* ---------------- 请求 ---------------- */
 async function call(pathname, params, opt) {
@@ -314,6 +320,7 @@ async function doLogin(manual) {
       const msg = String(json.msg || json.code);
       log('登录未通过：' + label + ' / type=' + type + ' → ' + msg);
       if (isLocked(msg)) { setBlock(cfg, 'locked', msg, Date.now() + 35 * 60000); return false; }
+      if (isCaptchaErr(msg)) { setBlock(cfg, 'captcha', msg, 0); return false; }
       if (isKnown && isCredErr(msg)) { setBlock(cfg, 'bad_password', msg, 0); return false; }
     } catch (e) {
       log('登录请求出错：' + label + ' → ' + e.message);
