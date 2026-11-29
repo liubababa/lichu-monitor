@@ -22,7 +22,7 @@
  *   受电/负荷要分群光伏、储能、关口三量齐全才算，缺一个就显示「数据不全」。
  *
  *   对外接口：JunyongScene.init / setGroup(i, d) / setStationPv(kw, seen) / setWeather(w) / setTheme(t)
- *            resize / setActive / setLabels / setRotate / resetView
+ *            resize / setActive / setLabels / setRotate / resetView / judge(d)
  * ============================================================ */
 window.JunyongScene = (function () {
   'use strict';
@@ -1604,7 +1604,7 @@ window.JunyongScene = (function () {
   return {
     init: init, resize: resize, resetView: resetView, setLabels: setLabels, setRotate: setRotate,
     setActive: setActive, setGroup: setGroup, setStationPv: setStationPv, setWeather: setWeather, setDuis: setDuis,
-    setViewInset: setViewInset,
+    setViewInset: setViewInset, judge: cond,
     setTheme: function () { if (inited) applyTheme(); },
     ready: function () { return inited; }
   };
