@@ -970,11 +970,12 @@ window.JunyongScene = (function () {
            储能数据没接入时不拿工况去猜，直接写「数据未接入」 */
         u.tagSt.querySelector('i').textContent = dd.st == null ? '-- kW' : (+dd.st).toFixed(1) + ' kW';
         var stMode;
+        /* 用户口径（2026-12-06）：储能不做功（充满/待机）就不报工况标签——工况描述的是储能的
+           做功行为，站级组合（如 2+4）挂在不做功的柜子上只会误导；充/放电时才亮编号 */
         if (dd.st == null) stMode = '数据未接入';
         else if (c.dataWarn) stMode = '数据矛盾';
-        else if (c.its.length) stMode = '工况 ' + c.its.join('+');
-        else if (c.hasPv || c.hasSt || c.hasGrid) stMode = c.complete ? '本群待机' : '数据不全';
-        else stMode = '--';
+        else if (c.chg || c.dis) stMode = c.its.length ? ('工况 ' + c.its.join('+')) : (c.dis ? '放电中' : '充电中');
+        else stMode = (c.hasPv || c.hasSt || c.hasGrid) ? (c.complete ? '待机' : '数据不全') : '--';
         u.tagSt.querySelector('em').textContent = stMode + ' · SOC '
           + (dd.soc == null ? '--%' : Math.round(dd.soc) + '%');
       }

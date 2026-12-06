@@ -1637,8 +1637,13 @@ window.SolarScene = (function () {
     const td = st.today || {}, dv = st.device || {};
     const brand = (dv.bcu_brand ? dv.bcu_brand : 'SYL') + ' 电池 + ' + (dv.pcs_brand === 'EJ' ? '恩玖' : (dv.pcs_brand || 'PCS'));
     if (cabLabelEl) {
+      /* 用户口径（2026-12-06，与峻涌一致）：储能不做功（|P|≤0.5，充满/待机）就不报工况标签——
+         工况描述的是储能的做功行为；充/放电（±0.5 阈值与判定表一致）时才亮编号 */
+      const stWork = Number(cur.storPower) > .5, stCharge = Number(cur.storPower) < -.5;
+      const cabModeTxt = cur.storPower === null || cur.storPower === undefined ? '--'
+        : (stWork || stCharge ? (pModeNow ? ('工况 ' + pModeNow) : (pModeTxtNow || '--')) : '待机');
       cabLabelEl.innerHTML = '<b>储能柜 · 光储一体</b><i>' + f1(cur.storPower) + ' kW</i><em>'
-        + (pModeNow ? ('工况 ' + pModeNow) : (pModeTxtNow || '--')) + ' · SOC ' + Math.round(soc) + '%</em>';
+        + cabModeTxt + ' · SOC ' + Math.round(soc) + '%</em>';
     }
     setCard('storage', '储能柜 · 光储一体（' + brand + '）', [
       ['当前工况', pModeNow ? ('工况 ' + pModeNow + '：' + pModeTxtNow) : (pModeTxtNow || '--')],
