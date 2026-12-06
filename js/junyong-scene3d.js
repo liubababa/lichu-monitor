@@ -863,7 +863,9 @@ window.JunyongScene = (function () {
     if (pvOn && sell && storageFull === null) warns.push('SOC/可充功率缺失，未校验满充');
     var dataWarn = warns.join('；');
     var its = [];
-    if (pvOn && chg) its.push('1');
+    /* 1（光伏充储能）只在光伏出力足以覆盖充电功率时成立；光伏不够补的按 5（电网补储能），
+       两条互斥——用户口径（2026-12-06）：光伏 9.6 kW 充 100 kW 的储能不该报 1 */
+    if (pvOn && chg && pv > charge - .3) its.push('1');
     if (pvToLoad) its.push('2');
     if (pvOn && sell && storageFull === true) its.push('3');
     if (buy && loadEff != null && loadEff > .3) its.push('4');

@@ -187,7 +187,7 @@ window.addEventListener('error', function (e) {
     var stoSellW = (dis && sell) ? g.st - loadEff : 0;
     var dataWarn = stoSellW > .3 ? '储能放电超过本群负荷，多余电量上送（储能不卖电口径）' : '';
     var its = [];
-    if (pvOn && chg) its.push('1');
+    if (pvOn && chg && g.pv > charge - .3) its.push('1');
     if (pvToLoad) its.push('2');
     if (pvOn && sell) its.push('3');
     if (buy && loadEff > .3) its.push('4');
