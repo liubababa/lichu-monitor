@@ -1637,11 +1637,13 @@ window.SolarScene = (function () {
     const td = st.today || {}, dv = st.device || {};
     const brand = (dv.bcu_brand ? dv.bcu_brand : 'SYL') + ' 电池 + ' + (dv.pcs_brand === 'EJ' ? '恩玖' : (dv.pcs_brand || 'PCS'));
     if (cabLabelEl) {
-      /* 用户口径（2026-12-06，与峻涌一致）：储能不做功（|P|≤0.5，充满/待机）就不报工况标签——
-         工况描述的是储能的做功行为；充/放电（±0.5 阈值与判定表一致）时才亮编号 */
+      /* 用户口径（2026-12-06，与峻涌一致）：储能不做功（|P|≤0.5，充满/待机）不报工况；
+         做功时只报储能参与的编号（1 光伏充储能 / 5 电网补储能 / 6 储能供院），
+         2/3/4（光伏供院、卖电、电网供院）是光伏和电网的事，与这台柜子无关 */
       const stWork = Number(cur.storPower) > .5, stCharge = Number(cur.storPower) < -.5;
+      const cabIts = pModeNow ? pModeNow.split('+').filter(function (x) { return x === '1' || x === '5' || x === '6'; }) : [];
       const cabModeTxt = cur.storPower === null || cur.storPower === undefined ? '--'
-        : (stWork || stCharge ? (pModeNow ? ('工况 ' + pModeNow) : (pModeTxtNow || '--')) : '待机');
+        : (stWork || stCharge ? (cabIts.length ? ('工况 ' + cabIts.join('+')) : (stWork ? '放电中' : '充电中')) : '待机');
       cabLabelEl.innerHTML = '<b>储能柜 · 光储一体</b><i>' + f1(cur.storPower) + ' kW</i><em>'
         + cabModeTxt + ' · SOC ' + Math.round(soc) + '%</em>';
     }
@@ -1848,7 +1850,9 @@ window.SolarScene = (function () {
        也不说"光伏供院"——那点光伏全被充电吃掉了，是电网在充储能、供卫生院 */
     let pMode = '', pModeTxt = '', pModeNote = '', its = [];
     if (known) {
-      if (pvOn && chg && pv > -st - .3) its.push(['1', '光伏→储能']);
+      /* 1 参与制（2026-12-06 用户口径）：光伏出力 + 在充电就算 1；光伏不够覆盖缺口时 5 同时成立，
+         混充报 1+5。储能柜浮标只挑储能参与的编号（1/5/6），2/3/4 与柜子无关 */
+      if (pvOn && chg) its.push(['1', '光伏→储能']);
       if (pvOn && loadEff > .3 && (!chg || pv > -st + .3)) its.push(['2', '光伏→卫生院']);
       if (pvOn && surplus > .3) its.push(['3', '光伏卖电上网']);
       if (surplus < -.3 && loadEff > .3) its.push(['4', '电网→卫生院']);      /* 取电且楼里真有负载 */

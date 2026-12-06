@@ -863,9 +863,10 @@ window.JunyongScene = (function () {
     if (pvOn && sell && storageFull === null) warns.push('SOC/可充功率缺失，未校验满充');
     var dataWarn = warns.join('；');
     var its = [];
-    /* 1（光伏充储能）只在光伏出力足以覆盖充电功率时成立；光伏不够补的按 5（电网补储能），
-       两条互斥——用户口径（2026-12-06）：光伏 9.6 kW 充 100 kW 的储能不该报 1 */
-    if (pvOn && chg && pv > charge - .3) its.push('1');
+    /* 工况 1（光伏→储能）：光伏出力 + 储能在充电就算光伏"参与"了充电；光伏不够覆盖缺口时
+       5（电网补储能）同时成立——混充报 1+5（2026-12-06 用户口径）。
+       储能柜浮标只挑储能参与的编号（1/5/6）显示，2/3/4 是光伏/电网对厂房的事，不挂柜子上 */
+    if (pvOn && chg) its.push('1');
     if (pvToLoad) its.push('2');
     if (pvOn && sell && storageFull === true) its.push('3');
     if (buy && loadEff != null && loadEff > .3) its.push('4');
@@ -970,11 +971,15 @@ window.JunyongScene = (function () {
            储能数据没接入时不拿工况去猜，直接写「数据未接入」 */
         u.tagSt.querySelector('i').textContent = dd.st == null ? '-- kW' : (+dd.st).toFixed(1) + ' kW';
         var stMode;
-        /* 用户口径（2026-12-06）：储能不做功（充满/待机）就不报工况标签——工况描述的是储能的
-           做功行为，站级组合（如 2+4）挂在不做功的柜子上只会误导；充/放电时才亮编号 */
+        /* 用户口径（2026-12-06）：储能不做功（充满/待机）就不报工况标签；做功时只报
+           储能参与的编号（1 光伏充储能 / 5 电网补储能 / 6 储能供厂房），
+           2/3/4 是光伏与电网对厂房、电网对卫生院的事，与这台柜子无关 */
         if (dd.st == null) stMode = '数据未接入';
         else if (c.dataWarn) stMode = '数据矛盾';
-        else if (c.chg || c.dis) stMode = c.its.length ? ('工况 ' + c.its.join('+')) : (c.dis ? '放电中' : '充电中');
+        else if (c.chg || c.dis) {
+          var stoIts = c.its.filter(function (x) { return x === '1' || x === '5' || x === '6'; });
+          stMode = stoIts.length ? ('工况 ' + stoIts.join('+')) : (c.dis ? '放电中' : '充电中');
+        }
         else stMode = (c.hasPv || c.hasSt || c.hasGrid) ? (c.complete ? '待机' : '数据不全') : '--';
         u.tagSt.querySelector('em').textContent = stMode + ' · SOC '
           + (dd.soc == null ? '--%' : Math.round(dd.soc) + '%');
