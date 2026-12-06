@@ -1615,30 +1615,25 @@ window.GaoteScene3D = (function () {
       facWinBase = wb * (day ? .3 : .58);
     }
     if (facLabelEl) {
-      /* 数值行固定是"受电 x kW"（版式：名称 / 受电功率 / 供电来源）：
-         储能供电时就是储能功率；充电 / 待机时是电网进线（关口取电 − 储能充电吃掉的部分），
-         正好与电网→厂房直供线"真正送进厂房的那部分"同口径（见上面 stepFlow） */
-      const facKw = facOn ? emuP : (mv === null ? null : Math.max(0, mv - (chgNow ? Math.abs(pNum) : 0)));
-      /* 用户口径（2026-12-06）：厂房标签只写厂房的供电来源，不带储能动态信息——
-         ①电网供（储能充电是堆标签的事）、②楼里没负荷、③储能单独供厂房、待机=电网供。
-         完整 ①②③ 工况描述保留在明细卡 */
-      const facSrc = powerMode === '①' ? '电网供电'
-        : powerMode === '②' ? '厂房无受电'
-        : powerMode === '③' ? powerModeTxt
-        : powerMode === '—' ? (mv === null ? '--' : '电网供电')
-        : '电网供电';
+      /* 用户口径（2026-12-06 定稿）：厂房供电标签就两种——
+         ① 电网直接供电（充电 / 待机 / 无负荷，厂房的电来自电网）
+         ② 电网储能混合供电（放电：储能供厂房的同时，防逆流保证电网也在进电，两者共同带厂房）
+         数值行同口径：放电时受电 = 储能放电 + 关口受电（馈电读数按 0，不编负受电） */
+      const gridPart = (mv === null || !(mv > 0)) ? 0 : mv;
+      const facKw = facOn ? (emuP + gridPart) : (mv === null ? null : Math.max(0, mv - (chgNow ? Math.abs(pNum) : 0)));
+      const facSrc = emuP === null ? '--' : (disNow ? '电网储能混合供电' : '电网直接供电');
       facLabelEl.innerHTML = '<b>厂房（工厂用电）</b><i>受电 '
         + (facKw === null ? '-- kW' : f(facKw, 1, ' kW')) + '</i>'
-        /* 第三行恒在（同峻涌厂房浮标）：原来没工况时整行不输出，标签高度会跳一下 */
-        + '<em>' + (powerMode === '—' || powerMode === '待机' ? facSrc : '工况 ' + powerMode + ' · ' + facSrc) + '</em>';
+        /* 第三行恒在（同峻涌厂房浮标）：只写供电来源，不带工况编号与储能动态 */
+        + '<em>' + facSrc + '</em>';
     }
     if (cardEls.factory) setCard('factory', '厂房（工厂用电）', [
       ['当前工况', powerMode + ' ' + powerModeTxt],
       ['工况说明', powerModeNote],
-      ['厂房进线', facOn ? ('储能直供 ' + f(emuP, 1, ' kW')) : '由电网供电'],
+      ['厂房进线', facOn ? ('储能 + 电网混合供电（储能 ' + f(emuP, 1, ' kW') + ' + 电网 ' + f((mv === null || !(mv > 0)) ? 0 : mv, 1, ' kW') + '）') : '由电网供电'],
       ['并网点功率', f(GaoteService.val('meter-lems-antireflux', 'meter_tot_p'), 1, ' kW')],
       ['储能 SOC', f(emuSoc, 1, '%')]
-    ], facOn ? '储能直供中' : powerModeTxt);
+    ], facOn ? '混合供电中' : powerModeTxt);
     applyLabelVisibility();
   }
 
