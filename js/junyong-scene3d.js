@@ -22,7 +22,7 @@
  *   受电/负荷要分群光伏、储能、关口三量齐全才算，缺一个就显示「数据不全」。
  *
  *   对外接口：JunyongScene.init / setGroup(i, d) / setStationPv(kw, seen) / setWeather(w) / setTheme(t)
- *            resize / setActive / setLabels / setRotate / resetView
+ *            resize / setActive / setLabels / setRotate / resetView / judge(d)
  * ============================================================ */
 window.JunyongScene = (function () {
   'use strict';
@@ -842,6 +842,10 @@ window.JunyongScene = (function () {
       : (hasLoad ? Math.max(0, pv + st - surplus) : null);
     var pvOn = hasPv && pv > .5, chg = hasSt && st < -.5, dis = hasSt && st > .5;
     var sell = hasGrid && surplus > .3, buy = hasGrid && surplus < -.3;
+    /* 甲方口径：电池充满（或已不可再充）才允许判「光伏余电上网」 */
+    var FULL_SOC = 99.5, storageFull = null;
+    if (d.soc != null && d.soc !== '') storageFull = +d.soc >= FULL_SOC;
+    else if (d.maxChg != null && d.maxChg !== '') storageFull = Math.abs(+d.maxChg) <= .5;
     /* 充电：光伏先充储能，剩余才供厂房；放电：储能先顶厂房，不够的才由光伏补。
        与画面 pvh / stoh 两条线的画法一致，避免光伏和储能都说自己在供同一份负荷 */
     var loadLeft = loadEff == null ? 0
@@ -853,18 +857,23 @@ window.JunyongScene = (function () {
     /* 储能放电超过本群负荷：多出来的只能上送；六工况里没有「储能→电网」，
        按现场“储能不卖电”口径属于数据/策略矛盾 */
     var stoSellW = (dis && sell && loadEff != null) ? st - loadEff : 0;
-    var dataWarn = stoSellW > .3 ? '储能放电超过本群负荷，多余电量上送（储能不卖电口径）' : '';
+    var warns = [];
+    if (stoSellW > .3) warns.push('储能放电超过本群负荷，多余电量上送（储能不卖电口径）');
+    if (pvOn && sell && storageFull === false) warns.push('储能未满但光伏已反送（满充后才上送口径）');
+    if (pvOn && sell && storageFull === null) warns.push('SOC/可充功率缺失，未校验满充');
+    var dataWarn = warns.join('；');
     var its = [];
     if (pvOn && chg) its.push('1');
     if (pvToLoad) its.push('2');
-    if (pvOn && sell) its.push('3');
+    if (pvOn && sell && storageFull === true) its.push('3');
     if (buy && loadEff != null && loadEff > .3) its.push('4');
     if (gridToStorage) its.push('5');
     if (dis && loadEff != null && loadEff > .3) its.push('6');
     return { hasPv: hasPv, hasSt: hasSt, hasGrid: hasGrid, complete: complete,
       pv: pv, st: st, surplus: surplus, loadEff: loadEff,
       pvOn: pvOn, chg: chg, dis: dis, sell: sell, buy: buy,
-      charge: charge, pvToLoad: pvToLoad, gridToStorage: gridToStorage, dataWarn: dataWarn, its: its };
+      charge: charge, pvToLoad: pvToLoad, gridToStorage: gridToStorage, dataWarn: dataWarn,
+      storageFull: storageFull, pvSell: !!(pvOn && sell), its: its };
   }
   /* 厂房受电支路：只取 2（光伏→厂房）/ 4（电网直供）/ 6（储能→厂房）三条。
      放电时储能先顶负荷，剩余负荷才轮到光伏。 */
@@ -1604,7 +1613,7 @@ window.JunyongScene = (function () {
   return {
     init: init, resize: resize, resetView: resetView, setLabels: setLabels, setRotate: setRotate,
     setActive: setActive, setGroup: setGroup, setStationPv: setStationPv, setWeather: setWeather, setDuis: setDuis,
-    setViewInset: setViewInset,
+    setViewInset: setViewInset, judge: cond,
     setTheme: function () { if (inited) applyTheme(); },
     ready: function () { return inited; }
   };

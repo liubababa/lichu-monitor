@@ -6,7 +6,7 @@
 <title>力储未来能源综合管理系统</title>
 <link rel="icon" type="image/png" sizes="64x64" href="libs/logo-64.png?v=20260923a"/>
 <link rel="apple-touch-icon" href="libs/logo-180.png?v=20260923a"/>
-<link rel="stylesheet" href="css/style.css?v=20261121a"/>
+<link rel="stylesheet" href="css/style.css?v=20261129b"/>
 <script>
 /* 加载期错误收集（便于排查依赖/脚本问题） */
 window.__loadErrs = [];
@@ -104,6 +104,10 @@ window.addEventListener('error', function (e) {
       <button class="tab active" data-jtab="monitor">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="13" rx="1"/><path d="M8 21h8M12 17v4"/></svg>
         <span>电站监控</span>
+      </button>
+      <button class="tab" data-jtab="condition">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M8 15h8"/></svg>
+        <span>工况说明</span>
       </button>
       <button class="tab" data-jtab="storage">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="8" width="17" height="9" rx="1.5"/><path d="M22 11v3M6 11.5v2M9.5 11.5v2M13 11.5v2"/></svg>
@@ -402,7 +406,7 @@ window.addEventListener('error', function (e) {
 
 <!-- ===== 山东峻涌光储电站（三群品字围合 + 中心铁塔，走线同洙边） ===== -->
 <section id="jyView" class="hidden">
-  <!-- 数据页页头条：储能 / 光伏 / 详细信息三页共用（大屏手点：刷新与返回必须是按钮） -->
+  <!-- 数据页页头条：储能 / 光伏 / 工况说明 / 详细信息四页共用（大屏手点：刷新与返回必须是按钮） -->
   <div id="jyPageBar" class="ov-bar">
     <div class="tv-title"><span id="jyPageTitle">--</span></div>
     <div class="ov-bar-r">
@@ -434,9 +438,10 @@ window.addEventListener('error', function (e) {
     <div class="side-inner" id="jyPanel"></div>
   </aside>
 
-  <!-- 储能 / 光伏 / 详细信息（整页） -->
+  <!-- 储能 / 光伏 / 工况说明 / 详细信息（整页） -->
   <section id="jyStorView" class="hidden"><div class="ov-body sl-body" id="jyStorBody"></div></section>
   <section id="jySolarView" class="hidden"><div class="ov-body sl-body" id="jySolarBody"></div></section>
+  <section id="jyCondView" class="hidden"><div class="ov-body sl-body jy-cond-body" id="jyCondBody"></div></section>
   <section id="jyInfoView" class="hidden"><div class="ov-body sl-body" id="jyInfoBody"></div></section>
 </section>
 
@@ -481,26 +486,26 @@ window.addEventListener('error', function (e) {
   </div>
 </div>
 
-<script src="js/data.js?v=20261121b"></script>
+<script src="js/data.js?v=20261129b"></script>
 <script src="js/points.js?v=20261016n"></script>
 <script src="js/mqtt.js?v=20261016n"></script>
 <script src="js/gaote-points.js?v=20261016n"></script>
-<script src="js/gaote.js?v=20261121c"></script>
-<script src="js/gaote-view.js?v=20261016n"></script>
-<script src="js/gaote-detail.js?v=20261121c"></script>
+<script src="js/gaote.js?v=20261129b"></script>
+<script src="js/gaote-view.js?v=20261129b"></script>
+<script src="js/gaote-detail.js?v=20261129b"></script>
 <script src="js/scene-preset.js?v=20261104c"></script>
-<script src="js/gaote-scene3d.js?v=20261121b"></script>
+<script src="js/gaote-scene3d.js?v=20261129b"></script>
 <script src="js/gaote-strategy.js?v=20261016n"></script>
 <script src="js/overview.js?v=20261016n"></script>
-<script src="js/mqtt-ui.js?v=20261120a"></script>
+<script src="js/mqtt-ui.js?v=20261129b"></script>
 <script src="js/portal.js?v=20261031u"></script>
 <script src="js/screensaver.js?v=20261016n"></script>
-<script src="js/solar.js?v=20261121a"></script>
-<script src="js/solar-scene3d.js?v=20261121a"></script>
-<script src="js/junyong.js?v=20261121a"></script>
-<script src="js/junyong-scene3d.js?v=20261104c"></script>
+<script src="js/solar.js?v=20261129b"></script>
+<script src="js/solar-scene3d.js?v=20261129b"></script>
+<script src="js/junyong.js?v=20261129b"></script>
+<script src="js/junyong-scene3d.js?v=20261129b"></script>
 <script src="js/scene3d.js?v=20261102t"></script>
 <script src="js/charts.js?v=20261016n"></script>
-<script src="js/main.js?v=20261121b"></script>
+<script src="js/main.js?v=20261129b"></script>
 </body>
 </html>

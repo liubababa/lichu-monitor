@@ -49,9 +49,7 @@ window.GaoteService = (function () {
       reg.msgs = d.msgs || 0;
       reg.cached = true;                 /* 标记：这批数是上次会话留下的 */
     });
-    /* 这里不再顺手锁 activeKey（2026-11-21）：缓存里存着全部设备，按"第一个"锁又是同一次竞态。
-       绑定统一交给 connect()——cfg.deviceSN 指定的设备缓存里有就直接绑上，没有则等它的
-       第一个活帧（见 ingest），没配设备号的站维持"首个活帧"兜底 */
+    if (!activeKey && Object.keys(devices).length) activeKey = Object.keys(devices)[0];
     return Object.keys(devices).length > 0;
   }
   function saveCache() {
@@ -174,13 +172,7 @@ window.GaoteService = (function () {
     const reg = devices[dk] || (devices[dk] = { psn: info.psn, dsn: info.dsn, firstSeen: Date.now(), lastSeen: 0, msgs: 0 });
     reg.lastSeen = Date.now();
     reg.msgs++;
-    /* 首个上报设备的锁定要分情况（2026-11-21 修订）：配置里指定了设备号（portal 给旭日东明绑了
-       R250907J0038）时只认它——broker 上多站 CCU 同屏发流，"谁先到锁谁"会把别的站的数据
-       锁成本站画面且永不纠正；没配设备号（自动发现的站）才沿用"第一个"兜底 */
-    if (!activeKey) {
-      const want = (cfg && cfg.productSN && cfg.deviceSN) ? devKey(cfg.productSN, cfg.deviceSN) : '';
-      if (!want || dk === want) activeKey = dk;
-    }
+    if (!activeKey) activeKey = dk;                       // 第一个上报的设备作为默认查看对象
     const st = stateByDev[dk] || (stateByDev[dk] = {});
     const bucket = st[instKey] || (st[instKey] = { _meta: info, _t: Date.now() });
     bucket._t = Date.now();
@@ -548,11 +540,6 @@ window.GaoteService = (function () {
       const info = parseTopic(topic);
       if (info && info.kind === 'cmd' && info.cls === 'get') {
         log('↓', topic, text.slice(0, 300), '下发回读 ' + (info.func || ''));
-        /* 24 小时计划回读（2026-11-21）：设备没有召测机制，回读帧只在下发后出现——
-           见一次存一次（localStorage），详细信息页/PCS 卡显示"设备回读的计划"时有就用 */
-        if (info.func === 'planPower') {
-          try { localStorage.setItem('dianzhan.plan.echo.v1', JSON.stringify({ at: Date.now(), dsn: info.dsn, payload: json })); } catch (_) {}
-        }
         emit('cmdget', { func: info.func, payload: json, topic: topic });
         return;
       }

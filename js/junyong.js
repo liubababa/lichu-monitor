@@ -2,7 +2,7 @@
  * 山东峻涌光储电站 · 页面与数据层
  *
  *   门户「山东峻涌光储电站」卡片 → JunyongUI.open() → 独立视图 #jyView
- *   页签：电站监控（三维）/ 储能 / 光伏 / 详细信息（与洙边站同一套版式）
+ *   页签：电站监控（三维）/ 工况说明 / 储能 / 光伏 / 详细信息（与洙边站同一套版式）
  *
  *   数据源：
  *     光伏（已接入 · 2026-10-29）：阳光云 iSolarCloud「第二路」——
@@ -39,10 +39,18 @@ window.JunyongUI = (function () {
     grid: '三群各自关口，共用一座中心铁塔并网；自发自用、余电上网'
   };
   var GN = ['一号机组', '二号机组', '三号机组'];
+  var COND_DEFS = [
+    { code: '1', name: '光伏充储能', color: 'pv', rule: '光伏 > 0.5 kW，储能 < −0.5 kW', flow: ['光伏', '储能'] },
+    { code: '2', name: '光伏供厂房', color: 'pv', rule: '光伏 > 0.5 kW；扣除储能优先供电后，剩余负荷 > 0.3 kW', flow: ['光伏', '厂房'] },
+    { code: '3', name: '光伏余电上网', color: 'pv', rule: '光伏 > 0.5 kW，关口 < −0.3 kW（送电），且储能已满（SOC≥99.5% 或不可再充）', flow: ['光伏', '电网'] },
+    { code: '4', name: '电网供厂房', color: 'grid', rule: '关口 > 0.3 kW（取电），且厂房负荷 > 0.3 kW', flow: ['电网', '厂房'] },
+    { code: '5', name: '电网补储能', color: 'grid', rule: '储能充电，关口取电，且光伏 < 充电功率 − 0.3 kW', flow: ['电网', '储能'] },
+    { code: '6', name: '储能供厂房', color: 'sto', rule: '储能 > 0.5 kW（放电），且厂房负荷 > 0.3 kW', flow: ['储能', '厂房'] }
+  ];
   /* 减排折算（与阳光云页面同一口径）：kg CO₂/kWh、kg 标准煤/kWh、每棵树年吸收 kg CO₂ */
   var CO2_PER_KWH = 0.997, COAL_PER_KWH = 0.404, TREE_PER_KG = 1 / 18.3;
   var timer = null, busyUntil = 0, tab = 'monitor';
-  /* ?jtab=storage|solar|revenue 直达某个数据页（对图 / 值班快捷入口，界面上不加控件）。
+  /* ?jtab=condition|storage|solar|revenue 直达某个数据页（对图 / 值班快捷入口，界面上不加控件）。
      这里在模块加载时就读：门户的 ?station= 深链会比 init() 更早打开本页 */
   try {
     var QTAB = new URLSearchParams(location.search).get('jtab');
@@ -68,6 +76,7 @@ window.JunyongUI = (function () {
   var chart = null;              /* 光伏页曲线 */
   var revChart = null, revTrend = null;   /* 详细信息页 近 3 日光伏曲线（独立实例 / 独立数据） */
   var hist = { t: [], p: [], soc: [] };   /* 本次会话的储能功率 / SOC（右栏火花线，最多 60 点） */
+  var condGroup = 0, condSig = '';
 
   function n(v) { return (v === null || v === undefined || v === '' || isNaN(+v)) ? null : +v; }
   function fmt(v, dec) {
@@ -205,11 +214,11 @@ window.JunyongUI = (function () {
   }
   function mount(t) {
     tab = t;
-    ['jyStorView', 'jySolarView', 'jyInfoView'].forEach(function (id) {
+    ['jyStorView', 'jySolarView', 'jyInfoView', 'jyCondView'].forEach(function (id) {
       var e = byId(id); if (e) e.classList.add('hidden');
     });
     var left = byId('jyLeft');
-    var map = { monitor: null, storage: 'jyStorView', solar: 'jySolarView', revenue: 'jyInfoView' };
+    var map = { monitor: null, condition: 'jyCondView', storage: 'jyStorView', solar: 'jySolarView', revenue: 'jyInfoView' };
     var which = map[t];
     if (left) left.classList.toggle('hidden', !!which);
     var side = byId('jyRight');
@@ -219,7 +228,7 @@ window.JunyongUI = (function () {
     if (view) view.classList.toggle('page-mode', !!which);
     var title = byId('jyPageTitle');
     if (title) title.textContent = t === 'monitor' ? '' :
-      (t === 'storage' ? '储能' : t === 'solar' ? '光伏' : '详细信息');
+      (t === 'condition' ? '工况说明' : t === 'storage' ? '储能' : t === 'solar' ? '光伏' : '详细信息');
     render();
     if (t === 'revenue') loadRevTrend();
     if (window.JunyongScene) JunyongScene.setActive(t === 'monitor');
@@ -380,9 +389,9 @@ window.JunyongUI = (function () {
      二号不动。只有能被前缀明确归组的逆变器才计数；一台都认不出就整体返回 null（显示 --，不编数）。 */
   var PV_GI = { 1: 2, 2: 1, 3: 0 };
   function pvGroups() {
-    var out = [{ kw: 0, today: 0, n: 0, kwSeen: false, todaySeen: false },
-      { kw: 0, today: 0, n: 0, kwSeen: false, todaySeen: false },
-      { kw: 0, today: 0, n: 0, kwSeen: false, todaySeen: false }];
+    var out = [{ kw: 0, today: 0, n: 0, kwSeen: false, todaySeen: false, kwMissing: 0, todayMissing: 0 },
+      { kw: 0, today: 0, n: 0, kwSeen: false, todaySeen: false, kwMissing: 0, todayMissing: 0 },
+      { kw: 0, today: 0, n: 0, kwSeen: false, todaySeen: false, kwMissing: 0, todayMissing: 0 }];
     var hit = 0, invTotal = 0;
     (devices || []).forEach(function (d) {
       if (Number(d.type) !== 1) return;
@@ -394,13 +403,13 @@ window.JunyongUI = (function () {
       var g = out[gi];
       g.n++;
       var p = n(d.power_kw), t = n(d.today_kwh);
-      if (p !== null) { g.kw += p; g.kwSeen = true; }
-      if (t !== null) { g.today += t; g.todaySeen = true; }
+      if (p !== null) { g.kw += p; g.kwSeen = true; } else g.kwMissing++;
+      if (t !== null) { g.today += t; g.todaySeen = true; } else g.todayMissing++;
     });
-    /* 有一台逆变器认不出前缀就整体不展示（宁可 --，不拿残缺分组合计当真） */
+    /* 有一台逆变器认不出前缀，或任一台缺功率 / 日发电量，就整体不展示（宁可 --，不拿残缺分组合计当真） */
     if (!hit || hit !== invTotal) return null;
     return out.map(function (g) {
-      return { kw: g.kwSeen ? g.kw : null, today: g.todaySeen ? g.today : null, n: g.n };
+      return { kw: g.kwMissing ? null : (g.kwSeen ? g.kw : null), today: g.todayMissing ? null : (g.todaySeen ? g.today : null), n: g.n };
     });
   }
 
@@ -468,6 +477,8 @@ window.JunyongUI = (function () {
       Object.keys(seen || {}).forEach(function (k) { last = Math.max(last, +seen[k] || 0); });
       base.online = !!last && (Date.now() - last < 150000);
       base.lastSeen = last || null;
+      base.powerSeen = n(seen['meter-aems-storage']) || null;
+      base.gridSeen = n(seen['meter-lems-antireflux']) || null;
       if (!tags) { base.missing = true; return base; }
       var emu = function (k) { return n(g.valOf(def.ccu, 'emu', k)); };
       base.power = n(tags.EMS && tags.EMS.PCS_P);            /* kW，正=放电 / 负=充电 */
@@ -558,7 +569,7 @@ window.JunyongUI = (function () {
   }
 
   function renderStorParts() {
-    renderOverview(); renderStoragePage(); renderInfoPage(); renderAlarm(); pushScene();
+    renderOverview(); renderStoragePage(); renderInfoPage(); renderConditionPage(); renderAlarm(); pushScene();
   }
 
   /* 3 秒看一眼：数据变了才重画（避免无谓重建导致闪烁） */
@@ -638,6 +649,140 @@ window.JunyongUI = (function () {
         + '</div></div>';
     }
     return h + '</div>';
+  }
+
+  function condFresh(ts, sec) {
+    if (!ts) return false;
+    return Date.now() - ts <= sec * 1000;
+  }
+  function condAge(ts) {
+    if (!ts) return '无时间戳';
+    var s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (s < 60) return s + ' 秒前';
+    if (s < 3600) return Math.floor(s / 60) + ' 分钟前';
+    return Math.floor(s / 3600) + ' 小时前';
+  }
+  function condRecords() {
+    var pvG = pvGroups(), s = st(), pvAt = s.updated_at ? Date.parse(s.updated_at) : null;
+    var pvTotal = 0, pvTotalKnown = !!pvG;
+    if (pvG) pvG.forEach(function (p) { if (p && p.kw != null) pvTotal += p.kw; else pvTotalKnown = false; });
+    var devP = n(s.device_power_kw), pvDiff = pvTotalKnown && devP != null ? pvTotal - devP : null;
+    var pvMatch = pvDiff == null ? null : Math.abs(pvDiff) <= Math.max(1, Math.abs(devP) * .02);
+    return GN.map(function (name, i) {
+      var g = (stor && stor.groups && stor.groups[i]) || {}, p = pvG ? pvG[i] : null;
+      var d = {
+        pv: p && p.kw != null ? p.kw : null, pvSeen: !!(p && p.kw != null),
+        st: g.power == null ? null : +g.power, grid: g.gridP == null ? null : +g.gridP, load: null,
+        soc: g.soc == null ? null : +g.soc,
+        maxChg: g.maxChg == null ? null : +g.maxChg
+      };
+      var c = window.JunyongScene && JunyongScene.judge ? JunyongScene.judge(d) : null;
+      var rawLoad = c && c.complete ? d.pv + d.st + d.grid : null;
+      var pvOk = !!pvAt && condFresh(pvAt, STALE_MIN * 60);
+      var stOk = condFresh(g.powerSeen, 150), gridOk = condFresh(g.gridSeen, 150);
+      var runWarn = '';
+      var balanceWarn = rawLoad != null && rawLoad < -.3;
+      var tone = 'bad', status = '数据矛盾';
+      if (!c) { tone = 'unknown'; status = '判定模块未就绪'; }
+      else if (c.dataWarn) { tone = 'bad'; status = '数据矛盾'; }
+      else if (runWarn || balanceWarn || pvMatch === false) { tone = 'warn'; status = '需核查'; }
+      else if (!c.complete || !pvOk || !stOk || !gridOk) { tone = 'unknown'; status = '证据不全'; }
+      else { tone = 'ok'; status = '当前判据一致'; }
+      return {
+        i: i, name: name, def: STOR_GROUPS[i], g: g, pv: p, d: d, c: c, rawLoad: rawLoad,
+        pvAt: pvAt, pvOk: pvOk, stOk: stOk, gridOk: gridOk, runWarn: runWarn,
+        balanceWarn: balanceWarn, pvDiff: pvDiff, pvMatch: pvMatch, tone: tone, status: status
+      };
+    });
+  }
+  function condFlow(def) {
+    return '<span class="jy-cond-node ' + def.color + '">' + def.flow[0] + '</span><i>→</i>'
+      + '<span class="jy-cond-node ' + def.color + '">' + def.flow[1] + '</span>';
+  }
+  function condBar(label, v, color, dir, scale) {
+    var max = Math.max(1, scale || 0, v == null ? 0 : Math.abs(v));
+    var pct = v == null ? 0 : Math.min(50, Math.abs(v) / max * 50);
+    var left = v != null && v < 0 ? 50 - pct : 50;
+    return '<div class="jy-cond-bar-row"><span>' + label + '</span><div class="jy-cond-bar"><i class="zero"></i>'
+      + '<b class="' + color + '" style="left:' + left.toFixed(2) + '%;width:' + pct.toFixed(2) + '%"></b></div>'
+      + '<strong>' + (v == null ? '--' : fmt(Math.abs(v), 1)) + '<u>kW</u></strong><em>' + (v == null ? '--' : dir(v)) + '</em></div>';
+  }
+  function condCheck(label, state, detail) {
+    return '<div class="jy-cond-check ' + state + '"><i></i><span>' + label + '</span><b>' + detail + '</b></div>';
+  }
+  function renderConditionPage() {
+    var body = byId('jyCondBody');
+    if (!body) return;
+    var recs = condRecords(), r = recs[condGroup] || recs[0], c = r.c, g = r.g, p = r.pv, d = r.d;
+    var devP = n(st().device_power_kw);
+    var sig = condGroup + '|' + recs.map(function (x) {
+      return [x.d.pv, x.d.st, x.d.grid, x.d.soc, x.d.maxChg, x.g.online, x.g.powerSeen, x.g.gridSeen, x.g.runStatus, x.status].join(',');
+    }).join('|') + '|' + (payload ? payload.station.updated_at : '');
+    if (sig === condSig) return;
+    var scroll = body.scrollTop || 0;
+    condSig = sig;
+    var codeTxt = c ? (c.its.length ? c.its.join('+') : (c.complete ? '待机' : '--')) : '--';
+    var modeTxt = c && c.dataWarn ? c.dataWarn
+      : (c && c.its.length ? '命中 ' + c.its.length + ' 条判据' : c && c.complete ? '三项输入齐全，当前无充放 / 供电路径' : '缺少必要输入，不补零、不猜测');
+    var max = Math.max(1, Math.abs(d.pv || 0), Math.abs(d.st || 0), Math.abs(d.grid || 0), Math.abs(c && c.loadEff || 0));
+    var groupBtns = recs.map(function (x) {
+      var cc = x.c, txt = cc && cc.its.length ? '工况 ' + cc.its.join('+') : x.status;
+      return '<button type="button" class="jy-cond-group ' + x.tone + (x.i === condGroup ? ' active' : '') + '" data-cond-group="' + x.i + '" aria-pressed="' + (x.i === condGroup) + '">'
+        + '<span><i></i><b>' + x.name + '</b><em>' + x.status + '</em></span>'
+        + '<strong>' + txt + '</strong><small>光伏 ' + (x.d.pv == null ? '--' : fmt(x.d.pv, 1))
+        + ' · 储能 ' + (x.d.st == null ? '--' : fmt(x.d.st, 1)) + ' · 关口 ' + (x.d.grid == null ? '--' : fmt(x.d.grid, 1)) + ' kW</small></button>';
+    }).join('');
+    var ruleHits = [
+      !!(c && c.pvOn && c.chg), !!(c && c.pvToLoad), !!(c && c.pvOn && c.sell && c.storageFull === true),
+      !!(c && c.buy && c.loadEff != null && c.loadEff > .3), !!(c && c.gridToStorage),
+      !!(c && c.dis && c.loadEff != null && c.loadEff > .3)
+    ];
+    var rules = COND_DEFS.map(function (def, i) {
+      return '<div class="jy-cond-rule' + (ruleHits[i] ? ' hit' : '') + '"><b class="' + def.color + '">' + def.code + '</b>'
+        + '<div><strong>' + def.name + '</strong><p>' + def.rule + '</p><span>' + condFlow(def) + '</span></div>'
+        + '<em>' + (ruleHits[i] ? '命中' : '未命中') + '</em></div>';
+    }).join('');
+    var pvPrefix = r.i === 0 ? '03NB' : r.i === 1 ? '02NB' : '01NB';
+    var mappingNote = r.i < 2 ? '6 / 7 号柜与一 / 二号机组的对应关系仍待厂家最终确认，当前按平台登记表展示。'
+      : '3-5 号柜与三号机组的对应关系已登记。';
+    var stState = !g.powerSeen ? 'unknown' : r.stOk ? 'pass' : 'warn';
+    var gridState = !g.gridSeen ? 'unknown' : r.gridOk ? 'pass' : 'warn';
+    var pvState = !r.pvAt ? 'unknown' : r.pvOk ? 'pass' : 'warn';
+    var runState = 'unknown';
+    var balanceState = r.rawLoad == null ? 'unknown' : r.balanceWarn ? 'warn' : 'pass';
+    var pvSumState = r.pvMatch == null ? 'unknown' : r.pvMatch ? 'pass' : 'warn';
+    body.innerHTML = '<div class="jy-cond-head"><div><span>工况判定 · 证据链</span><h2>工况说明与实时核验</h2>'
+      + '<p>每个机组独立判定；功率、方向和阈值全部展开，数据缺失时明确显示“证据不全”。</p></div>'
+      + '<button type="button" class="mq-btn" data-cond-monitor>返回监控</button></div>'
+      + '<div class="jy-cond-groups">' + groupBtns + '</div>'
+      + '<div class="jy-cond-grid"><section class="jy-cond-panel live"><div class="jy-cond-title"><span>当前机组</span><em class="' + r.tone + '">' + r.status + '</em></div>'
+      + '<div class="jy-cond-hero ' + r.tone + '"><div><small>' + r.name + ' · ' + (r.def ? r.def.dev : '--') + '</small><strong>' + codeTxt + '</strong><p>' + modeTxt + '</p></div>'
+      + '<div class="jy-cond-load"><span>反算厂房负荷</span><b>' + (c && c.loadEff != null ? fmt(c.loadEff, 1) : '--') + '<u>kW</u></b></div></div>'
+      + '<div class="jy-cond-formula"><span>负荷 = max(0, 光伏 + 储能 + 关口)</span><b>'
+      + (r.rawLoad == null ? '--' : fmt(d.pv, 1) + ' + (' + fmt(d.st, 1) + ') + (' + fmt(d.grid, 1) + ') = ' + fmt(r.rawLoad, 1)) + ' kW</b></div>'
+      + '<div class="jy-cond-bars">'
+      + condBar('光伏', d.pv, 'pv', function (v) { return v > .5 ? '发电' : '无出力'; }, max)
+      + condBar('储能', d.st, d.st != null && d.st < 0 ? 'grid' : 'sto', function (v) { return v < -.5 ? '充电' : v > .5 ? '放电' : '待机'; }, max)
+      + condBar('关口', d.grid, d.grid != null && d.grid < 0 ? 'pv' : 'grid', function (v) { return v < -.3 ? '送电' : v > .3 ? '取电' : '无交换'; }, max)
+      + condBar('负荷', c ? c.loadEff : null, 'load', function () { return '反算值'; }, max) + '</div>'
+      + '<div class="jy-cond-checks">'
+      + condCheck('输入完整性', c && c.complete ? 'pass' : 'warn', c && c.complete ? '光伏 / 储能 / 关口 3/3' : '缺失 ' + [!c || c.hasPv ? 0 : 1, !c || c.hasSt ? 0 : 1, !c || c.hasGrid ? 0 : 1].reduce(function (a, b) { return a + b; }, 0) + ' 项')
+      + condCheck('数据新鲜度', r.pvOk && r.stOk && r.gridOk ? 'pass' : 'warn', '光伏 ' + condAge(r.pvAt) + ' · 储能 ' + condAge(g.powerSeen) + ' · 关口 ' + condAge(g.gridSeen))
+      + condCheck('满充才上网', (c && c.pvSell && c.storageFull === false) ? 'warn' : (c && c.pvSell && c.storageFull === null ? 'unknown' : 'pass'), c && c.pvSell ? (c.storageFull === true ? '储能已满，允许余电上网' : c.storageFull === false ? '储能未满却已反送' : 'SOC/可充功率缺失') : '当前无光伏反送')
+      + condCheck('CCU 状态与功率', runState, g.runStatus == null ? '无 RunStatus' : '状态码 ' + g.runStatus + ' · 点表未定义枚举，不参与工况判定')
+      + condCheck('三群光伏合计', pvSumState, r.pvDiff == null ? '站级设备功率缺失' : (r.pvMatch ? '一致' : '差异 ' + fmt(r.pvDiff, 1) + ' kW') + ' · 设备合计 ' + fmt(devP, 1) + ' kW')
+      + condCheck('合成负荷非负', balanceState, r.rawLoad == null ? '输入不全，无法计算' : r.balanceWarn ? '原始合成值 ' + fmt(r.rawLoad, 1) + ' kW，需核查' : '原始合成值 ' + fmt(r.rawLoad, 1) + ' kW') + '</div>'
+      + '<div class="jy-cond-sources"><h3>原始数据与映射</h3>'
+      + '<div><span>分群光伏</span><b>' + pvPrefix + ' 前缀 · ' + (p ? p.n : '--') + ' 台逆变器</b><em>' + condAge(r.pvAt) + ' · 设备 ' + fmtDevTime(st().data_time) + '</em></div>'
+      + '<div><span>储能功率</span><b>' + (r.def ? r.def.ccu : '--') + ' · EMS.PCS_P</b><em>' + condAge(g.powerSeen) + '</em></div>'
+      + '<div><span>关口功率</span><b>' + (r.def ? r.def.ccu : '--') + ' · GRID_METER.ActivePower</b><em>' + condAge(g.gridSeen) + '</em></div>'
+      + '<p class="jy-cond-note">' + mappingNote + '</p></div></section>'
+      + '<section class="jy-cond-panel rules"><div class="jy-cond-title"><span>六种工况判据</span><em>可组合命中</em></div>'
+      + '<div class="jy-cond-rulelist">' + rules + '</div>'
+      + '<div class="jy-cond-legend"><span><i class="pv"></i>光伏</span><span><i class="grid"></i>电网</span><span><i class="sto"></i>储能放电</span><span><i class="load"></i>厂房负荷</span></div>'
+      + '<div class="jy-cond-legend"><span><i class="warn"></i>待核查</span><span><i class="unknown"></i>证据不全</span><span><i class="ok"></i>当前判据一致</span></div></section></div>'
+      + '<div class="jy-cond-foot"><b>读数口径</b><span>储能：正放电 / 负充电</span><span>关口：正取电 / 负送电</span><span>光伏 0 kW 是有效读数，null 才是未上报</span><span>阈值：充放 ±0.5 kW，买卖 ±0.3 kW</span></div>';
+    body.scrollTop = scroll;
   }
 
   function renderOverview() {
@@ -1260,27 +1405,21 @@ window.JunyongUI = (function () {
   }
 
   /* 把数据推给三维场景：光伏只有全站合计（阳光云）→ setStationPv 驱动三栋屋面；
-     分群光伏缺报时若"全站光伏实测 = 0"则按 0 兜底（2026-11-21）：全站发电为 0 时每一群
-     必然也是 0，这是物理事实不是编数——夜里六工况的三量才算得齐，"受电数据不全"不再整晚挂着；
-     储能 / SOC / 关口来自高特 CCU（正=放电；关口正=取电）。 */
+     分群光伏保持 --（不编分群数字）；储能 / SOC / 关口来自高特 CCU（正=放电；关口正=取电）。 */
   function pushScene() {
     if (!window.JunyongScene || !JunyongScene.ready()) return;
     var pvG = pvGroups();
-    var s0 = st();
-    var stationPvZero = (s0.power_kw != null) && (+s0.power_kw) === 0;
     for (var i = 0; i < 3; i++) {
       var g = (stor && stor.groups && stor.groups[i]) || {};
       var pv = pvG ? pvG[i] : null;
-      var pvKw = pv && pv.kw != null ? pv.kw : null;
-      var pvSeen = !!(pv && pv.kw != null);
-      if (!pvSeen && stationPvZero) { pvKw = 0; pvSeen = true; }
       JunyongScene.setGroup(i, {
-        pv: pvKw,
-        pvSeen: pvSeen,
+        pv: pv && pv.kw != null ? pv.kw : null,
+        pvSeen: !!(pv && pv.kw != null),
         pvToday: pv && pv.today != null ? pv.today : null,
         pvCount: pv ? pv.n : null,
         st: g.power == null ? null : +g.power,
         soc: g.soc == null ? null : +g.soc,
+        maxChg: g.maxChg == null ? null : +g.maxChg,
         grid: g.gridP == null ? null : +g.gridP,
         load: null,
         chg: g.dayChg == null ? null : +g.dayChg,
@@ -1299,7 +1438,7 @@ window.JunyongUI = (function () {
   }
 
   function render() {
-    renderOverview(); renderStoragePage(); renderSolarPage(); renderInfoPage(); renderAlarm(); pushScene();
+    renderOverview(); renderStoragePage(); renderSolarPage(); renderInfoPage(); renderConditionPage(); renderAlarm(); pushScene();
   }
 
   /* ---------------- 绑定 ---------------- */
@@ -1343,6 +1482,21 @@ window.JunyongUI = (function () {
     });
     var bz = byId('jyBtnReset');
     if (bz) bz.addEventListener('click', function () { if (window.JunyongScene) JunyongScene.resetView(); });
+    var cb = byId('jyCondBody');
+    if (cb) cb.addEventListener('click', function (e) {
+      var bg = e.target.closest ? e.target.closest('button[data-cond-group]') : null;
+      if (bg) {
+        condGroup = Math.max(0, Math.min(2, +bg.getAttribute('data-cond-group') || 0));
+        condSig = ''; renderConditionPage(); return;
+      }
+      if (e.target.closest && e.target.closest('[data-cond-monitor]')) {
+        var mt = byId('jyTabs');
+        [].forEach.call(mt ? mt.querySelectorAll('button') : [], function (x) {
+          x.classList.toggle('active', x.getAttribute('data-jtab') === 'monitor');
+        });
+        mount('monitor');
+      }
+    });
     /* 光伏页的曲线区间（内容每次重建，用事件委托） */
     var sb = byId('jySolarBody');
     if (sb) sb.addEventListener('click', function (e) {
