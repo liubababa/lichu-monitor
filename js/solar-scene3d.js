@@ -1808,10 +1808,10 @@ window.SolarScene = (function () {
         fl.speed = SP.FLOW.speed;
         if (!fl.on) fl.tubeMat.color.setHex(c.idle);
       } else if (fl.kind === 'gl') {
-        /* 电网直供线（铁塔 → 卫生院南墙黑盒）：从电网取电且楼里真有负载才亮蓝（塔 → 楼），
-           余电上网时不亮；4 楼由电网供时这条独自承担（grid 只管卖电（3）、gsto 只管充储能（5））——
-           和工况 4 共用 loadEff 阈值，负载很小时不误亮（纯电网充储能时这条不亮） */
-        fl.on = known && surplus < -.3 && loadEff > .3;
+        /* 电网直供线（铁塔 → 卫生院南墙黑盒）：从电网取电、或储能正在放电供院（防逆流口径
+           2026-12-06：储能单独供院时电网也必进电补差）且楼里真有负载才亮蓝（塔 → 楼）；
+           和工况 4 共用阈值，负载很小时不误亮 */
+        fl.on = known && (surplus < -.3 || dis) && loadEff > .3;
         fl.dir = 1;
         fl.tint = c.buy;
         fl.speed = SP.FLOW.speed;
@@ -1854,7 +1854,7 @@ window.SolarScene = (function () {
       if (pvOn && chg) its.push(['1', '光伏→储能']);
       if (pvOn && loadEff > .3) its.push(['2', '光伏→卫生院']);
       if (pvOn && surplus > .3) its.push(['3', '光伏卖电上网']);
-      if (surplus < -.3 && loadEff > .3) its.push(['4', '电网→卫生院']);      /* 取电且楼里真有负载 */
+      if ((surplus < -.3 || dis) && loadEff > .3) its.push(['4', '电网→卫生院']);      /* 取电或储能放电中（防逆流，电网必同时进电）且楼里真有负载 */
       if (chg && surplus < -.3 && pv < -st - .3) its.push(['5', '电网→储能']);
       if (dis) its.push(['6', '储能→卫生院']);
       pMode = its.map(function (x) { return x[0]; }).join('+');

@@ -101,9 +101,10 @@
     六种能量关系：<b>1</b> 光伏→储能 ｜ <b>2</b> 光伏→厂房 ｜ <b>3</b> 光伏卖电上网<br>
     <b>4</b> 电网→厂房 ｜ <b>5</b> 电网→储能 ｜ <b>6</b> 储能→厂房<br>
     判据：①PV&gt;0 且充电；②供厂房的光伏有余量（放电时先扣储能，充电时先扣充电）且负荷&gt;0；
-    ③PV&gt;0 且关口送电；④关口取电且负荷&gt;0；⑤充电、取电且 PV&lt;充电功率；
+    ③PV&gt;0 且关口送电；④关口取电或储能放电中（防逆流下放电时电网必进电补差）且负荷&gt;0；⑤充电、取电且 PV&lt;充电功率；
     ⑥放电且负荷&gt;0；储能放电大于负荷时标「数据矛盾」。<br>
     关口表按每群"负载 − 光伏 − 储能"自动算（正=取电 / 负=送电）；铁塔按三群合计显示"送出中 / 受电中"。<br>
+    ⚠ 预设"6"是关口≈0 的理想数据；真实现场防逆流保证放电时关口仍报受电，届时判 4+6、⑧线亮——本页按理想值演示，与现场的差别只在关口读数。<br>
     浮标与明细卡是 <b>js/junyong-scene3d.js 的真实判据</b>判出来的；右表是同一判据的复算，两边应一致。<br>
     演示里的“今日电量”按当前功率 ×4h 粗估，只为把浮标填满，不是真实现场数据。
   </div>
@@ -190,7 +191,7 @@ window.addEventListener('error', function (e) {
     if (pvOn && chg) its.push('1');
     if (pvToLoad) its.push('2');
     if (pvOn && sell) its.push('3');
-    if (buy && loadEff > .3) its.push('4');
+    if ((buy || dis) && loadEff > .3) its.push('4');
     if (gridToStorage) its.push('5');
     if (dis && loadEff > .3) its.push('6');
     return { its: its, grid: grid, sell: sell, buy: buy, pvOn: pvOn, chg: chg, dis: dis,
@@ -208,7 +209,7 @@ window.addEventListener('error', function (e) {
       gsto: j.gridToStorage,
       grid: j.pvOn && j.sell,
       stoh: j.dis && j.loadEff > .3,
-      gl: j.buy && j.loadEff > .3,
+      gl: (j.buy || j.dis) && j.loadEff > .3,
       tower: j.sell || j.buy
     };
   }

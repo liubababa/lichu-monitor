@@ -112,12 +112,12 @@
   function computeMode() {
     var meter = meterKw();
     var loadEff = Math.max(0, st.pv + st.st - meter);
-    var chg = st.st < -.5;
+    var chg = st.st < -.5, dis = st.st > .5;
     var its = [];
     if (st.pv > .5 && chg) its.push('1');
     if (st.pv > .5 && loadEff > .3) its.push('2');
     if (st.pv > .5 && meter > .3) its.push('3');
-    if (meter < -.3 && loadEff > .3) its.push('4');
+    if ((meter < -.3 || dis) && loadEff > .3) its.push('4');
     if (chg && meter < -.3 && st.pv < -st.st - .3) its.push('5');
     if (st.st > .5) its.push('6');
     return its.length ? '工况 <b>' + its.join('+') + '</b>' : '<b>全站待机</b>';

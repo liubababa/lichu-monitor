@@ -873,7 +873,7 @@ window.JunyongScene = (function () {
     if (pvOn && chg) its.push('1');
     if (pvToLoad) its.push('2');
     if (pvOn && sell && storageFull === true) its.push('3');
-    if (buy && loadEff != null && loadEff > .3) its.push('4');
+    if ((buy || dis) && loadEff != null && loadEff > .3) its.push('4');
     if (gridToStorage) its.push('5');
     if (dis && loadEff != null && loadEff > .3) its.push('6');
     return { hasPv: hasPv, hasSt: hasSt, hasGrid: hasGrid, complete: complete,
@@ -887,7 +887,7 @@ window.JunyongScene = (function () {
   function loadSources(c) {
     var out = { codes: [], names: [] };
     if (c.pvToLoad) { out.codes.push('2'); out.names.push('光伏'); }
-    if (c.buy && c.loadEff != null && c.loadEff > .3) { out.codes.push('4'); out.names.push('电网'); }
+    if ((c.buy || c.dis) && c.loadEff != null && c.loadEff > .3) { out.codes.push('4'); out.names.push('电网'); }
     if (c.dis && c.loadEff != null && c.loadEff > .3) { out.codes.push('6'); out.names.push('储能'); }
     return out;
   }
@@ -934,7 +934,7 @@ window.JunyongScene = (function () {
           case 'gsto': lit(f, c.gridToStorage, F.buy, 1); break;
           case 'grid': lit(f, c.pvOn && c.sell, F.ac, 1); break;
           case 'stoh': lit(f, c.dis && c.loadEff > .3, F.dis, 1); break;
-          case 'gl': lit(f, c.buy && c.loadEff > .3, F.buy, 1); break;
+          case 'gl': lit(f, (c.buy || c.dis) && c.loadEff > .3, F.buy, 1); break;
         }
       });
       /* 本群那根上塔线：卖电黄上行、受电蓝下行 */
