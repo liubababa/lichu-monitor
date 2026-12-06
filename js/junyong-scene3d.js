@@ -851,7 +851,10 @@ window.JunyongScene = (function () {
     var loadLeft = loadEff == null ? 0
       : Math.max(0, loadEff - (dis ? Math.min(st, loadEff) : 0));
     var charge = chg ? -st : 0;
-    var pvToLoad = pvOn && loadEff != null && loadLeft > .3 && (!chg || pv > charge + .3);
+    /* 工况 2 参与制（2026-12-06 用户口径，三号实测光伏 10.6 kW 同时也在供厂房）：
+       光伏出力 + 本群有负荷即成立，不再要求"光伏覆盖充电后仍有富余"——
+       光伏电流在母线上同时流向储能与厂房，1 与 2 可以并存；放电侧"储能先顶负荷"的扣减保留 */
+    var pvToLoad = pvOn && loadEff != null && loadLeft > .3;
     /* 没有分群光伏就判断不了“电网是不是在补充电”，5 不硬猜 */
     var gridToStorage = !!(hasPv && chg && buy && pv < charge - .3);
     /* 储能放电超过本群负荷：多出来的只能上送；六工况里没有「储能→电网」，

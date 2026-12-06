@@ -1765,9 +1765,8 @@ window.SolarScene = (function () {
       } else if (fl.kind === 'pvh') {
         /* 光伏→卫生院（西墙二楼支线 → 南墙黑盒，'光伏接入卫生院'）：光伏有出力、楼里有负载就流——
            光伏供院（2）与储能放电时光伏仍在供院（两条进楼线同亮，2+6）都算；
-           2026-12-06 与工况 2 同判据：储能在充电且光伏不足以覆盖充电时，光伏电流全被充电吃掉，
-           这条不亮（判 2 也不成立） */
-        fl.on = known && loadEff > .3 && pvOn && (!chg || pv > -st + .3);
+           2026-12-06 参与制：储能在充电也挡不住光伏同时供院（母线分流），判据与工况 2 一致 */
+        fl.on = known && loadEff > .3 && pvOn;
         fl.dir = 1;
         fl.tint = c.ac;
         fl.speed = SP.FLOW.speed;
@@ -1853,7 +1852,7 @@ window.SolarScene = (function () {
       /* 1 参与制（2026-12-06 用户口径）：光伏出力 + 在充电就算 1；光伏不够覆盖缺口时 5 同时成立，
          混充报 1+5。储能柜浮标只挑储能参与的编号（1/5/6），2/3/4 与柜子无关 */
       if (pvOn && chg) its.push(['1', '光伏→储能']);
-      if (pvOn && loadEff > .3 && (!chg || pv > -st + .3)) its.push(['2', '光伏→卫生院']);
+      if (pvOn && loadEff > .3) its.push(['2', '光伏→卫生院']);
       if (pvOn && surplus > .3) its.push(['3', '光伏卖电上网']);
       if (surplus < -.3 && loadEff > .3) its.push(['4', '电网→卫生院']);      /* 取电且楼里真有负载 */
       if (chg && surplus < -.3 && pv < -st - .3) its.push(['5', '电网→储能']);

@@ -115,7 +115,7 @@
     var chg = st.st < -.5;
     var its = [];
     if (st.pv > .5 && chg) its.push('1');
-    if (st.pv > .5 && loadEff > .3 && (!chg || st.pv > -st.st + .3)) its.push('2');
+    if (st.pv > .5 && loadEff > .3) its.push('2');
     if (st.pv > .5 && meter > .3) its.push('3');
     if (meter < -.3 && loadEff > .3) its.push('4');
     if (chg && meter < -.3 && st.pv < -st.st - .3) its.push('5');

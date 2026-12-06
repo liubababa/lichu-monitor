@@ -182,7 +182,7 @@ window.addEventListener('error', function (e) {
     var charge = chg ? -g.st : 0;
     /* 充电：光伏先充储能，剩余才供厂房；放电：储能先顶厂房，不够的才由光伏补 */
     var loadLeft = Math.max(0, loadEff - (dis ? Math.min(g.st, loadEff) : 0));
-    var pvToLoad = pvOn && loadLeft > .3 && (!chg || g.pv > charge + .3);
+    var pvToLoad = pvOn && loadLeft > .3;
     var gridToStorage = chg && buy && g.pv < charge - .3;
     var stoSellW = (dis && sell) ? g.st - loadEff : 0;
     var dataWarn = stoSellW > .3 ? '储能放电超过本群负荷，多余电量上送（储能不卖电口径）' : '';
