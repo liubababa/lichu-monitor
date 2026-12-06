@@ -1562,10 +1562,20 @@ window.GaoteScene3D = (function () {
         ? (gnum > 0 ? '受电 ' + gnum.toFixed(1) + ' kW' : '送出 ' + Math.abs(gnum).toFixed(1) + ' kW')
         : '无交换');
       gl.innerHTML = '<b>并网点</b><i>10kV 上网线路</i><em>' + gtxt + '</em>';
+      /* 用户口径（2026-12-06）：卡片补上电网相电流与关口电能——表没上报的显 -- 并注明，不编数 */
+      const gv = k => { const v = GaoteService.val('meter-lems-antireflux', k); return (v === null || v === undefined || !isFinite(Number(v))) ? null : Number(v); };
+      const ca = gv('meter_a_cur'), cb = gv('meter_b_cur'), cc = gv('meter_c_cur');
+      const curTxt = (ca === null && cb === null && cc === null) ? '--（电表未上报）'
+        : [ca, cb, cc].map(x => x === null ? '--' : x.toFixed(1)).join(' / ') + ' A';
+      const pos = gv('meter_add_pos'), neg = gv('meter_add_neg');
+      const engTxt = (pos === null && neg === null) ? '--（电表未上报电能）'
+        : '正向 ' + (pos === null ? '--' : pos.toFixed(1)) + ' / 反向 ' + (neg === null ? '--' : neg.toFixed(1)) + ' kWh';
       setCard('grid', '并网点 · 10kV 上网线路', [
         ['关口有功', f(gnum, 1, ' kW')],
         ['关口无功', f((gqv === null || gqv === undefined) ? null : Number(gqv), 1, ' kVar')],
-        ['数据点', 'lems 反送电表 meter_tot_p']
+        ['A / B / C 相电流', curTxt],
+        ['关口电能', engTxt],
+        ['数据点', 'lems 防逆流电表 meter_tot_p / meter_*_cur / meter_add_pos·neg']
       ], gnum === null ? '' : gtxt);
     }
 
