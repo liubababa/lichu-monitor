@@ -41,7 +41,7 @@ window.JunyongUI = (function () {
   var GN = ['一号机组', '二号机组', '三号机组'];
   var COND_DEFS = [
     { code: '1', name: '光伏充储能', color: 'pv', rule: '光伏 > 0.5 kW，储能 < −0.5 kW（光伏参与充电即判 1；光伏不够覆盖缺口时 5 同时成立，混充报 1+5）', flow: ['光伏', '储能'] },
-    { code: '2', name: '光伏供厂房', color: 'pv', rule: '光伏 > 0.5 kW；扣除储能优先供电后，剩余负荷 > 0.3 kW', flow: ['光伏', '厂房'] },
+    { code: '2', name: '光伏供厂房', color: 'pv', rule: '光伏 > 0.5 kW，厂房负荷 > 0.3 kW（参与制：光伏电流同时分给储能与厂房，充电时与 1 并存；放电时须负荷 > 储能放电）', flow: ['光伏', '厂房'] },
     { code: '3', name: '光伏余电上网', color: 'pv', rule: '光伏 > 0.5 kW，关口 < −0.3 kW（送电），且储能已满（SOC≥99.5% 或不可再充）', flow: ['光伏', '电网'] },
     { code: '4', name: '电网供厂房', color: 'grid', rule: '关口 > 0.3 kW（取电），且厂房负荷 > 0.3 kW', flow: ['电网', '厂房'] },
     { code: '5', name: '电网补储能', color: 'grid', rule: '储能充电，关口取电，且光伏 < 充电功率 − 0.3 kW', flow: ['电网', '储能'] },

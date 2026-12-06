@@ -846,8 +846,9 @@ window.JunyongScene = (function () {
     var FULL_SOC = 99.5, storageFull = null;
     if (d.soc != null && d.soc !== '') storageFull = +d.soc >= FULL_SOC;
     else if (d.maxChg != null && d.maxChg !== '') storageFull = Math.abs(+d.maxChg) <= .5;
-    /* 充电：光伏先充储能，剩余才供厂房；放电：储能先顶厂房，不够的才由光伏补。
-       与画面 pvh / stoh 两条线的画法一致，避免光伏和储能都说自己在供同一份负荷 */
+    /* 分配口径（2026-12-06 定稿）：充电时光伏电流同时分给储能与厂房（1 与 2 并存）；
+       放电时储能先顶厂房，不够的才由光伏补（2 须负荷 > 放电）。
+       与画面 pvh / stoh 两条线的画法一致 */
     var loadLeft = loadEff == null ? 0
       : Math.max(0, loadEff - (dis ? Math.min(st, loadEff) : 0));
     var charge = chg ? -st : 0;
