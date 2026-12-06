@@ -525,7 +525,7 @@ window.GaoteScene3D = (function () {
        柜间距 5.2m 投影 98px，标签实宽 81–90px（含「充电中 · SOC 93%」那行）→ 居中不压字，
        还剩 ~12px 空隙；纵向 .95m 错位留着，只给拉远（缩放钳在下限）时兜底。 */
     bindLabel(addLabel(key, new THREE.Vector3(0, H + .6 + (si % 2) * .95, 0),
-      'tag3d tag3d-gt', '<b>储能堆 · ' + (si + 1) + '号</b><i>-- kW</i><em>--</em>'), key);
+      'tag3d tag3d-gt', '<b>储能堆 · ' + (si + 1) + '号</b><i>-- kW · SOC --%</i><em>待机</em>'), key);
     addCard(key, new THREE.Vector3(0, H + .1, 0));
     return g;
   }
@@ -1474,13 +1474,12 @@ window.GaoteScene3D = (function () {
       if (led) led.material.color.setHex(col);
       const el = labelEls[key];
       if (el) {
-        /* 版式照峻涌储能柜：第二行是功率、第三行「状态 · SOC」。
-           本站没有"堆功率"这个上报点，功率按已上报的直流电压 × 电流算（缺一个就 --，不编）；
-           温度从浮标挪进明细卡（那里本来就有"最高 / 最低温度"一行） */
+        /* 用户口径（2026-12-06 定稿）：储能堆标签状态就三种——充电中 / 放电中 / 待机，
+           SOC 挪到第二行跟功率同排，第三行永远只有这三个词（电流没上报=没在充放=待机） */
         const pkw = (d.vol === null || d.cur === null) ? null : d.vol * d.cur / 1000;
-        el.innerHTML = '<b>储能堆 · ' + (i + 1) + '号</b><i>' + f(pkw, 1, ' kW') + '</i><em>'
-          + (chg ? '充电中' : (dis ? '放电中' : '待机')) + ' · SOC '
-          + (d.soc === null ? '--%' : d.soc.toFixed(0) + '%') + '</em>';
+        el.innerHTML = '<b>储能堆 · ' + (i + 1) + '号</b><i>' + f(pkw, 1, ' kW')
+          + ' · SOC ' + (d.soc === null ? '--%' : d.soc.toFixed(0) + '%') + '</i><em>'
+          + (chg ? '充电中' : (dis ? '放电中' : '待机')) + '</em>';
       }
       setCard(key, '储能堆 · ' + (i + 1) + '号', [
         ['电池堆电压', f(d.vol, 1, ' V')], ['电池堆电流', f(d.cur, 1, ' A')],
