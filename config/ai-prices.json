@@ -1,0 +1,14 @@
+{
+  "_note": "小力助手的电价与收益口径。改完直接 deploy-site.js 上线，页面不用动代码。",
+  "_updatedAt": "2026-12-12",
+  "flat": 0.66,
+  "floatShare": 0.38,
+  "om": 0.03,
+  "solar": 0.261,
+  "_solarNote": "光伏机制电价（鲁发改价格〔2026〕149 号，山东光伏 0.261 元/kWh）。光储站只有发电量没有钱，按它折收益，页面标『估算』。",
+  "disSplit": { "sharp": 0.55, "peak": 0.45 },
+  "chgSplit": { "deep": 0.55, "valley": 0.45 },
+  "_monthsNote": "想按电网公告填死某个月的绝对价，就在 months 里加一条，例如 \"1\": {\"sharp\":1.1,\"peak\":0.95,\"flat\":0.66,\"valley\":0.39,\"deep\":0.31}",
+  "months": {}
+}
+

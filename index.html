@@ -6,7 +6,7 @@
 <title>力储未来能源综合管理系统</title>
 <link rel="icon" type="image/png" sizes="64x64" href="libs/logo-64.png?v=20260923a"/>
 <link rel="apple-touch-icon" href="libs/logo-180.png?v=20260923a"/>
-<link rel="stylesheet" href="css/style.css?v=20261129b"/>
+<link rel="stylesheet" href="css/style.css?v=20261212a"/>
 <script>
 /* 加载期错误收集（便于排查依赖/脚本问题） */
 window.__loadErrs = [];
@@ -162,6 +162,65 @@ window.addEventListener('error', function (e) {
 
       <div id="alarmBar" class="alarm ok"><span class="dot"></span><span id="alarmText">本月无告警信息！</span></div>
       <div class="scene-tip">拖拽旋转 · 双指 / 滚轮缩放 · 点设备看详情 · 点右侧竖边看数据面板</div>
+
+      <!-- 小力：AI 助手停靠位。只读实时状态，点开才进 ai.html -->
+      <div id="aiDock" class="ai-dock" data-state="off">
+        <button class="dock-bot" id="aiDockBot" aria-label="小力 AI 助手：查看收益与天气预报">
+          <svg viewBox="0 0 120 152" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <linearGradient id="aiDockShell" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#f5fbfd"/><stop offset=".5" stop-color="#d7e6eb"/><stop offset="1" stop-color="#9db2bb"/>
+              </linearGradient>
+              <linearGradient id="aiDockVisor" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#0e1e28"/><stop offset="1" stop-color="#050d12"/>
+              </linearGradient>
+              <linearGradient id="aiDockCharge" x1="0" y1="1" x2="0" y2="0">
+                <stop offset="0" stop-color="#12a58f"/><stop offset=".6" stop-color="#2ee6c8"/><stop offset="1" stop-color="#8ffff0"/>
+              </linearGradient>
+              <linearGradient id="aiDockBoltG" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#ffe28a"/><stop offset="1" stop-color="#f5a524"/>
+              </linearGradient>
+              <clipPath id="aiDockClip"><rect x="40" y="86" width="40" height="30" rx="6"/></clipPath>
+            </defs>
+            <ellipse cx="60" cy="143" rx="27" ry="5" fill="none" stroke="#2ee6c8" stroke-opacity=".28"/>
+            <ellipse cx="60" cy="140" rx="18" ry="3" fill="#2ee6c8" fill-opacity=".1"/>
+            <rect x="58.6" y="14" width="2.8" height="12" rx="1.4" fill="#6f8892"/>
+            <g class="ant"><circle cx="60" cy="11" r="6" fill="url(#aiDockBoltG)"/>
+              <path d="M61.8 7.2 57.6 12h2.4l-1 4 4.2-4.9H60.8z" fill="#3a2606" opacity=".65"/></g>
+            <rect x="24" y="26" width="72" height="46" rx="17" fill="url(#aiDockShell)" stroke="#6f8892" stroke-width="1.5"/>
+            <rect x="33" y="35" width="54" height="28" rx="11" fill="url(#aiDockVisor)"/>
+            <ellipse class="eye" cx="49" cy="49" rx="5.1" ry="5.6" fill="#4dfff0"/>
+            <ellipse class="eye eye2" cx="71" cy="49" rx="5.1" ry="5.6" fill="#4dfff0"/>
+            <path d="M54.5 57.5q5.5 3.8 11 0" fill="none" stroke="#2ee6c8" stroke-width="1.9" stroke-linecap="round" opacity=".9"/>
+            <rect x="53" y="70" width="14" height="7" rx="3" fill="#8ba2ac"/>
+            <path d="M31 85 C 23 88, 18.5 96, 19.5 105" fill="none" stroke="#8ba2ac" stroke-width="9.5" stroke-linecap="round"/>
+            <path d="M31 85 C 23 88, 18.5 96, 19.5 105" fill="none" stroke="#dcebf0" stroke-width="6.6" stroke-linecap="round"/>
+            <circle cx="19.5" cy="108" r="4.9" fill="#e6f2f6" stroke="#7f97a2"/>
+            <circle cx="19.5" cy="108" r="2" fill="#2ee6c8" opacity=".7"/>
+            <path d="M89 85 C 97 88, 101.5 96, 100.5 105" fill="none" stroke="#8ba2ac" stroke-width="9.5" stroke-linecap="round"/>
+            <path d="M89 85 C 97 88, 101.5 96, 100.5 105" fill="none" stroke="#dcebf0" stroke-width="6.6" stroke-linecap="round"/>
+            <circle cx="100.5" cy="108" r="4.9" fill="#e6f2f6" stroke="#7f97a2"/>
+            <circle cx="100.5" cy="108" r="2" fill="#2ee6c8" opacity=".7"/>
+            <rect x="30" y="75" width="60" height="50" rx="15" fill="url(#aiDockShell)" stroke="#6f8892" stroke-width="1.5"/>
+            <rect x="34" y="79" width="52" height="42" rx="12" fill="none" stroke="#fff" stroke-opacity=".5"/>
+            <rect x="40" y="86" width="40" height="30" rx="6" fill="url(#aiDockVisor)" stroke="#2ee6c8" stroke-opacity=".35"/>
+            <g clip-path="url(#aiDockClip)">
+              <rect id="aiDockSoc" class="dock-soc" x="40" y="104" width="40" height="12" fill="url(#aiDockCharge)" opacity=".85"/>
+            </g>
+            <path d="M61.6 92.4 56 100.2h3.2l-1.3 5 5.7-7.9h-3.3z" fill="url(#aiDockBoltG)"/>
+            <rect x="38" y="123" width="19" height="9" rx="4.5" fill="#8ba2ac"/>
+            <rect x="63" y="123" width="19" height="9" rx="4.5" fill="#8ba2ac"/>
+          </svg>
+        </button>
+
+        <div class="dock-bubble" id="aiDockBubble">
+          <div class="db-head"><b>小力</b><span class="t dock-time" id="aiDockTime">--:--</span></div>
+          <p class="dock-text" id="aiDockText">正在读取设备数据…</p>
+          <div class="db-go">点我进 AI 分析 →</div>
+        </div>
+
+        <button class="dock-x" id="aiDockClose" aria-label="收起小力" title="收起">×</button>
+      </div>
     </section>
 
     <!-- 右侧：数据面板（默认收成一条竖边，鼠标移上去滑出） -->
@@ -494,18 +553,19 @@ window.addEventListener('error', function (e) {
 <script src="js/gaote-view.js?v=20261129b"></script>
 <script src="js/gaote-detail.js?v=20261129b"></script>
 <script src="js/scene-preset.js?v=20261104c"></script>
-<script src="js/gaote-scene3d.js?v=20261129b"></script>
+<script src="js/gaote-scene3d.js?v=20261211b"></script>
 <script src="js/gaote-strategy.js?v=20261016n"></script>
 <script src="js/overview.js?v=20261016n"></script>
 <script src="js/mqtt-ui.js?v=20261129b"></script>
 <script src="js/portal.js?v=20261031u"></script>
 <script src="js/screensaver.js?v=20261016n"></script>
 <script src="js/solar.js?v=20261129b"></script>
-<script src="js/solar-scene3d.js?v=20261129b"></script>
-<script src="js/junyong.js?v=20261129b"></script>
-<script src="js/junyong-scene3d.js?v=20261129b"></script>
+<script src="js/solar-scene3d.js?v=20261211b"></script>
+<script src="js/junyong.js?v=20261211b"></script>
+<script src="js/junyong-scene3d.js?v=20261211b"></script>
 <script src="js/scene3d.js?v=20261102t"></script>
 <script src="js/charts.js?v=20261016n"></script>
 <script src="js/main.js?v=20261129b"></script>
+<script src="js/ai-dock.js?v=20261212e"></script>
 </body>
 </html>

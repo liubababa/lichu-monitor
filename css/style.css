@@ -1885,3 +1885,74 @@ html[data-theme="day"] .jy-cond-panel,html[data-theme="day"] .jy-cond-group{box-
   .jy-cond-group,.jy-cond-head .mq-btn{min-height:48px}
   .jy-cond-check{min-height:46px}
 }
+
+/* ============================================================
+   小力 · AI 助手停靠位（3D 监控页左下角）
+   只负责“站着 + 播一句 + 点击进入”，不做业务计算
+   ============================================================ */
+.ai-dock{position:absolute;left:22px;bottom:60px;z-index:6;display:flex;align-items:flex-end;gap:8px;pointer-events:none}
+.ai-dock>*{pointer-events:auto}
+.ai-dock.hide-for-tab{display:none}
+.dock-bot{
+  order:1;flex:0 0 auto;position:relative;width:82px;height:104px;padding:0;border:0;background:none;
+  cursor:pointer;filter:drop-shadow(0 8px 16px rgba(0,0,0,.55));
+  transition:transform .25s cubic-bezier(.2,.8,.3,1);
+  animation:aiDockBob 5.2s ease-in-out infinite;
+}
+.dock-bot:hover{transform:translateY(-3px) scale(1.04)}
+.dock-bot:focus-visible{outline:2px solid var(--acc);outline-offset:6px;border-radius:12px}
+.dock-bot svg{width:100%;height:100%;display:block;overflow:visible}
+.ai-dock .eye{transform-box:fill-box;transform-origin:center;animation:aiDockBlink 5.6s infinite;filter:drop-shadow(0 0 3px rgba(46,230,200,.95))}
+.ai-dock .eye2{animation-delay:.07s}
+.ai-dock .ant{animation:aiDockAnt 2.4s ease-in-out infinite}
+.ai-dock .dock-soc{transition:y .8s ease,height .8s ease}
+@keyframes aiDockBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes aiDockBlink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.08)}}
+@keyframes aiDockAnt{0%,100%{opacity:.6}50%{opacity:1}}
+
+.dock-bubble{
+  order:2;position:relative;width:296px;margin-bottom:42px;padding:9px 12px 8px 13px;
+  background:linear-gradient(180deg,rgba(12,22,27,.95),rgba(8,15,19,.95));
+  border:1px solid var(--line-2);border-left:2px solid var(--acc);border-radius:10px;
+  box-shadow:0 14px 34px rgba(0,0,0,.5);cursor:pointer;
+  opacity:0;transform:translateX(-6px) scale(.97);transform-origin:left bottom;
+  transition:opacity .26s ease,transform .3s cubic-bezier(.2,.8,.3,1),border-color .3s;
+}
+.ai-dock.show .dock-bubble{opacity:1;transform:none}
+.dock-bubble::before{
+  content:'';position:absolute;left:-6px;bottom:16px;width:10px;height:10px;
+  background:#0b1519;border-left:1px solid var(--line-2);border-bottom:1px solid var(--line-2);
+  transform:rotate(45deg);
+}
+.db-head{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--t3);letter-spacing:.5px;margin-bottom:4px}
+.db-head::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--acc);box-shadow:0 0 6px rgba(46,230,200,.75)}
+.db-head b{color:var(--t1);font-weight:600;font-size:12px;letter-spacing:0}
+.db-head .t{margin-left:auto;padding-right:16px;font-family:var(--num);font-size:11px;color:var(--t4)}
+.ai-dock .dock-text{font-size:12.5px;line-height:1.62;color:#d5e8ec;letter-spacing:.2px}
+.ai-dock .dock-text em{font-style:normal;color:var(--acc);font-family:var(--num)}
+.db-go{margin-top:6px;font-size:11px;color:#5f8f8a;letter-spacing:.3px}
+.dock-bubble:hover .db-go{color:var(--acc)}
+
+/* 告警 / 无数据 */
+.ai-dock[data-state="warn"] .dock-bubble{border-left-color:var(--warn);border-color:rgba(245,165,36,.26)}
+.ai-dock[data-state="warn"] .db-head::before{background:var(--warn);box-shadow:0 0 6px rgba(245,165,36,.8)}
+.ai-dock[data-state="warn"] .dock-text em{color:#ffc861}
+.ai-dock[data-state="off"] .eye{fill:#61797f;filter:none}
+.ai-dock[data-state="off"] .ant{animation:none;opacity:.28}
+.ai-dock[data-state="off"] .dock-soc{opacity:0}
+.ai-dock[data-state="off"] .db-head::before{background:#5d757e;box-shadow:none}
+
+.dock-x{
+  position:absolute;right:3px;top:3px;width:17px;height:17px;border-radius:50%;
+  display:none;place-items:center;cursor:pointer;z-index:3;
+  background:rgba(9,16,20,.95);border:1px solid var(--line-2);color:var(--t3);
+  font-size:12px;line-height:1;padding:0;
+}
+.ai-dock:hover .dock-x,.dock-x:focus-visible{display:grid}
+.dock-x:hover{color:#fff;border-color:rgba(244,85,61,.6)}
+
+@media (max-width:1500px){
+  .dock-bubble{width:266px}
+  .ai-dock .dock-text{font-size:12px}
+}
+

@@ -66,16 +66,19 @@ function frames() {
 
   for (let a = 0; a < OPT.arrCount; a++) {
     const pa = p / OPT.arrCount;
+    const pcsP = pa * 0.98, pcsPf = 0.998;
+    const pcsS = Math.abs(pcsP) / pcsPf;
+    const pcsQ = Math.sign(pcsP || 1) * pcsS * Math.sqrt(1 - pcsPf * pcsPf);
     /* 堆 */
     out.push([T('rtg/data/array/' + a + '/-1/0'), {
-      0: a, 1: a, 2: Math.abs(pa) < 1 ? 0 : 1, 3: 1,
+      0: a, 1: a, 2: Math.abs(p) < 5 ? 3 : (p < 0 ? 1 : 2), 3: 1,
       17: jit(710 + a, 0.005), 18: +(pa / 0.71).toFixed(1), 19: s, 20: 99,
       27: jit(0.06, 0.3), 28: 3.312, 29: 3.245, 30: jit(4.5, 0.2), 31: jit(31 + a * 0.3, 0.05), 32: jit(26, 0.05),
       39: 120, 40: 120, 47: now
     }]);
     /* 簇（每堆 1 簇） */
     out.push([T('rtg/data/cluster/' + a + '/-1/0'), {
-      0: a, 1: a, 2: 0, 3: s, 4: 99, 5: Math.abs(pa) < 1 ? 0 : (pa < 0 ? 2 : 1),
+      0: a, 1: a, 2: 0, 3: s, 4: 99, 5: Math.abs(p) < 5 ? 3 : (p < 0 ? 1 : 2),
       6: jit(710 + a, 0.005), 7: +(pa / 0.71).toFixed(1),
       8: 3.312, 9: 3.245, 10: jit(31 + a * 0.3, 0.05), 11: jit(26, 0.05),
       16: jit(5200, 0.05), 17: jit(5100, 0.05), 18: 8, 19: 2, 20: 3, 21: 6,
@@ -84,16 +87,16 @@ function frames() {
     /* PCS 变流器 */
     out.push([T('rtg/data/pcs/' + a + '/-1/0'), {
       0: a, 1: a, 2: 0, 3: 0, 4: now,
-      110010024: +(pa * 0.98).toFixed(1), 110010025: +(pa / 0.71).toFixed(1),
+      110010024: +pcsP.toFixed(1), 110010025: +(pcsP / 0.71).toFixed(1),
       110010043: jit(233, 0.01), 110010044: jit(235, 0.01), 110010045: jit(231, 0.01),
-      110010049: +(pa / 3).toFixed(1), 110010050: +(pa / 3).toFixed(1), 110010051: +(pa / 3).toFixed(1),
-      110010052: jit(4, 0.4), 110010053: jit(4, 0.4), 110010054: jit(4, 0.4),
-      110010055: +(Math.abs(pa) / 3).toFixed(1), 110010056: +(Math.abs(pa) / 3).toFixed(1), 110010057: +(Math.abs(pa) / 3).toFixed(1),
-      110010058: 0.998, 110010059: 0.998, 110010060: 0.998,
-      110010061: pa, 110010062: jit(8, 0.4), 110010063: +Math.abs(pa).toFixed(1), 110010064: 0.998,
+      110010049: +(pcsP / 3).toFixed(1), 110010050: +(pcsP / 3).toFixed(1), 110010051: +(pcsP / 3).toFixed(1),
+      110010052: +(pcsQ / 3).toFixed(1), 110010053: +(pcsQ / 3).toFixed(1), 110010054: +(pcsQ / 3).toFixed(1),
+      110010055: +(pcsS / 3).toFixed(1), 110010056: +(pcsS / 3).toFixed(1), 110010057: +(pcsS / 3).toFixed(1),
+      110010058: pcsPf, 110010059: pcsPf, 110010060: pcsPf,
+      110010061: +pcsP.toFixed(1), 110010062: +pcsQ.toFixed(1), 110010063: +pcsS.toFixed(1), 110010064: pcsPf,
       110010068: +(50 + (Math.random() - 0.5) * 0.04).toFixed(2),
       110010069: 120.5 + a, 110010070: 98.2 + a, 110010071: 52341, 110010072: 48112,
-      110010076: 0, 110010078: Math.abs(pa) < 1 ? 0 : (pa < 0 ? 1 : 2), 110010083: Math.abs(pa) < 1 ? 5 : 257,
+      110010076: 0, 110010078: Math.abs(p) < 5 ? 0 : 1, 110010083: Math.abs(p) < 5 ? 1 : (p < 0 ? 3 : 4),
       110010089: jit(38, 0.1), 110010090: jit(26, 0.1), 110010109: jit(710, 0.005),
       110010110: jit(710, 0.005), 110010111: +(pa / 0.71).toFixed(1),
       110010119: 1260 + a, 110010120: 1010 + a
@@ -125,21 +128,33 @@ function frames() {
     }
   }
 
-  /* 电表：AEMS 储能计量 / LEMS 防逆流 */
+  /* 电表：AEMS 储能计量 / LEMS 防逆流
+     P/Q/S/PF/相电流必须同源，否则充电/放电时会造出 |P| > |S| 的假数据。 */
+  const apf = 0.998, gridP = p + 300, gridPf = 0.989;
+  const storageV = [jit(233, 0.01), jit(235, 0.01), jit(231, 0.01)];
+  const gridV = [jit(234, 0.01), jit(236, 0.01), jit(232, 0.01)];
+  const storageI = storageV.map(v => Math.abs(p / 3) / (v / 1000 * apf));
+  const storageS = Math.abs(p) / apf;
+  const storageQ = Math.sign(p || 1) * storageS * Math.sqrt(1 - apf * apf);
+  const gridI = gridV.map(v => Math.abs(gridP / 3) / (v / 1000 * gridPf));
+  const gridS = Math.abs(gridP) / gridPf;
+  const gridQ = Math.sign(gridP || 1) * gridS * Math.sqrt(1 - gridPf * gridPf);
   out.push([T('rtg/data/meter/aems/storage/-1/-1/0/extend/acrel-dtsd1352-model'), {
     0: 0, 1: -1, 2: -1, 3: 0, 4: now,
-    110110004: 50.01, 110110005: jit(233, 0.01), 110110006: jit(235, 0.01), 110110007: jit(231, 0.01),
-    110110008: +(Math.abs(p) / 3 / 0.233).toFixed(2), 110110009: +(Math.abs(p) / 3 / 0.233).toFixed(2), 110110010: +(Math.abs(p) / 3 / 0.233).toFixed(2),
+    110110004: 50.01, 110110005: storageV[0], 110110006: storageV[1], 110110007: storageV[2],
+    110110008: +storageI[0].toFixed(2), 110110009: +storageI[1].toFixed(2), 110110010: +storageI[2].toFixed(2),
     110110014: +(p / 3).toFixed(1), 110110015: +(p / 3).toFixed(1), 110110016: +(p / 3).toFixed(1),
-    110110017: p, 110110018: 4, 110110019: 4, 110110020: 4, 110110021: 12.0,
-    110110025: +Math.abs(p).toFixed(1), 110110029: 0.998,
+    110110017: p, 110110018: +(storageQ / 3).toFixed(1), 110110019: +(storageQ / 3).toFixed(1), 110110020: +(storageQ / 3).toFixed(1), 110110021: +storageQ.toFixed(1),
+    110110025: +storageS.toFixed(1), 110110029: apf,
     110110066: 523411.2, 110110067: 481122.9
   }]);
   out.push([T('rtg/data/meter/lems/antireflux/-1/-1/1/extend/acrel-adl400-v13'), {
     0: 0, 1: -1, 2: -1, 3: 1, 4: now,
-    110110004: 50.01, 110110005: jit(234, 0.01), 110110006: jit(236, 0.01), 110110007: jit(232, 0.01),
-    110110008: 427.35, 110110009: 427.35, 110110010: 427.35,
-    110110014: 1258340.6, 110110017: +(p + 300).toFixed(1), 110110021: 45.2, 110110025: 302.4, 110110029: 0.989,
+    110110004: 50.01, 110110005: gridV[0], 110110006: gridV[1], 110110007: gridV[2],
+    110110008: +gridI[0].toFixed(2), 110110009: +gridI[1].toFixed(2), 110110010: +gridI[2].toFixed(2),
+    110110014: +(gridP / 3).toFixed(1), 110110015: +(gridP / 3).toFixed(1), 110110016: +(gridP / 3).toFixed(1),
+    110110017: +gridP.toFixed(1), 110110018: +(gridQ / 3).toFixed(1), 110110019: +(gridQ / 3).toFixed(1), 110110020: +(gridQ / 3).toFixed(1), 110110021: +gridQ.toFixed(1),
+    110110025: +gridS.toFixed(1), 110110029: gridPf,
     110110066: 1258340.6, 110110067: 982213.4
   }]);
 

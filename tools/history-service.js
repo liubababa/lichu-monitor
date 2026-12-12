@@ -27,6 +27,21 @@ function arg(name, def) {
   const i = argv.indexOf('--' + name);
   return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : def;
 }
+/* 多站映射（2026-12-12 起）：
+     HIST_SITES="dongming=R250907J0038;junyong=R260616J0069,R250907J0037,R260812J0066"
+   一个站可以挂多台 CCU（峻涌 5 柜 / 3 台 CCU），/daily?site=junyong 会把各柜当日累计相加。
+   没配 HIST_SITES 时退回老的单站模式（HIST_DSN = 旭日东明）。 */
+function parseSites(s) {
+  const out = {};
+  String(s || '').split(';').forEach(function (seg) {
+    const m = /^\s*([A-Za-z0-9_-]+)\s*=\s*(.+)$/.exec(seg);
+    if (!m) return;
+    const sns = m[2].split(/[,+\s]+/).filter(Boolean);
+    if (sns.length) out[m[1]] = sns;
+  });
+  return out;
+}
+
 const OPT = {
   url: arg('url', process.env.HIST_MQTT_URL || 'mqtt://127.0.0.1:1883'),
   user: arg('user', process.env.HIST_MQTT_USER || ''),
@@ -36,8 +51,17 @@ const OPT = {
   listen: parseInt(arg('listen', process.env.HIST_PORT || '8095'), 10),
   step: parseInt(arg('step', '300'), 10),        // 默认降采样粒度（秒）
   sampleGap: parseInt(arg('gap', '20'), 10),     // 同一设备两次采样最小间隔（秒）
-  filter: arg('filter', '#')
+  filter: arg('filter', '#'),
+  dsn: arg('dsn', process.env.HIST_DSN || ''),
+  sites: parseSites(arg('sites', process.env.HIST_SITES || ''))
 };
+
+/* 站点 → CCU 列表；没配多站就用 HIST_DSN 兜底成单站 */
+if (!Object.keys(OPT.sites).length && OPT.dsn) OPT.sites = { dongming: [OPT.dsn] };
+const DEF_SITE = Object.keys(OPT.sites)[0] || '';
+const ALLOW = new Set();
+Object.keys(OPT.sites).forEach(function (k) { OPT.sites[k].forEach(function (sn) { ALLOW.add(sn); }); });
+function allowOf(site) { return new Set(OPT.sites[site] || []); }
 
 fs.mkdirSync(OPT.dir, { recursive: true });
 
@@ -122,6 +146,8 @@ function onMessage(topic, buf) {
   if (seg[3] !== 'data') return;
   const sn = seg[1];
   if (!sn) return;
+  /* 指定了站点映射时只收映射里的设备：别的站 CCU 的帧直接丢弃，杜绝跨站混数 */
+  if (ALLOW.size && !ALLOW.has(sn)) return;
   let p = null;
   try { p = JSON.parse(buf.toString()); } catch (_) { return; }
   if (!p || typeof p !== 'object') return;
@@ -182,7 +208,7 @@ function onMessage(topic, buf) {
 client.on('message', onMessage);
 
 /* ---------------- HTTP 接口 ---------------- */
-function readPoints(fromMs, toMs) {
+function readPoints(fromMs, toMs, allow) {
   const out = [];
   const days = [];
   for (let t = new Date(fromMs).setHours(0, 0, 0, 0); t <= toMs; t += 86400000) {
@@ -197,6 +223,9 @@ function readPoints(fromMs, toMs) {
       let r = null;
       try { r = JSON.parse(line); } catch (_) { return; }
       if (!r || !r.t || r.t < fromMs || r.t > toMs) return;
+      /* 读取层按站点过滤：修复上线前已落盘的"混合样本"（修复前旧文件里混着峻涌柜的帧）
+         allow 为空集表示"这个站没有登记设备"，必须全部挡掉，不能退化成不过滤 */
+      if (allow && !allow.has(r.sn)) return;
       if (r.soc === null && r.p === null) return;
       out.push(r);
     });
@@ -241,36 +270,48 @@ function fmtDay(ms) {
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
 }
 
-/* 按天汇总：日电量取当天采样里的最大值（设备计数器当日累计），另外给出按功率积分的兜底值 */
-function dailySummary(days) {
+/* 按天汇总：日电量取当天采样里的最大值（设备计数器当日累计），另外给出按功率积分的兜底值。
+   多柜站点按设备分开算再相加 —— 每台柜有自己的当日累计器，混在一起取 max 会串数。 */
+function dailySummary(days, site) {
+  const allow = allowOf(site || DEF_SITE);
   const d0 = new Date(); d0.setHours(0, 0, 0, 0);
   const today0 = d0.getTime();
   const out = [];
   for (let i = days - 1; i >= 0; i--) {
     const from = today0 - i * 86400000;
     const to = from + 86400000 - 1;
-    const rows = readPoints(from, to);
-    let chg = null, dis = null, ichg = 0, idis = 0, prev = null;
+    const rows = readPoints(from, to, allow);
+    const per = {};      // sn -> { chg, dis }
+    const integ = {};    // sn -> { ichg, idis, prev }
     rows.forEach(function (r) {
+      const sn = r.sn || '?';
+      const s = per[sn] || (per[sn] = { chg: null, dis: null });
       /* 设备的"当日累计"跨零点不一定清零（实测：今天最早的样本还是昨天末尾的 507/459，
          到白天某个时刻才回落到 499/0），所以不能简单取当天最大值——
          按"最后一次回落之后的最大值"取当天累计，回落前的那段是昨天的残留 */
-      if (isFinite(r.chg)) chg = (chg !== null && r.chg < chg) ? r.chg : ((chg === null) ? r.chg : Math.max(chg, r.chg));
-      if (isFinite(r.dis)) dis = (dis !== null && r.dis < dis) ? r.dis : ((dis === null) ? r.dis : Math.max(dis, r.dis));
-      if (prev && isFinite(r.p)) {
-        const dt = (r.t - prev.t) / 1000;
+      if (isFinite(r.chg)) s.chg = (s.chg !== null && r.chg < s.chg) ? r.chg : ((s.chg === null) ? r.chg : Math.max(s.chg, r.chg));
+      if (isFinite(r.dis)) s.dis = (s.dis !== null && r.dis < s.dis) ? r.dis : ((s.dis === null) ? r.dis : Math.max(s.dis, r.dis));
+      const it = integ[sn] || (integ[sn] = { ichg: 0, idis: 0, prev: null });
+      if (it.prev && isFinite(r.p)) {
+        const dt = (r.t - it.prev.t) / 1000;
         if (dt > 0 && dt < 3600) {
           const e = Math.abs(r.p) * dt / 3600;
-          if (r.p < 0) ichg += e; else idis += e;
+          if (r.p < 0) it.ichg += e; else it.idis += e;
         }
       }
-      prev = r;
+      it.prev = r;
     });
+    let chg = null, dis = null, ichg = 0, idis = 0;
+    Object.keys(per).forEach(function (sn) {
+      if (isFinite(per[sn].chg)) chg = (chg === null ? 0 : chg) + per[sn].chg;
+      if (isFinite(per[sn].dis)) dis = (dis === null ? 0 : dis) + per[sn].dis;
+    });
+    Object.keys(integ).forEach(function (sn) { ichg += integ[sn].ichg; idis += integ[sn].idis; });
     out.push({
       date: fmtDay(from), day: i === 0 ? '今日' : (i === 1 ? '昨日' : fmtDay(from).slice(5)),
-      chg: chg, dis: dis,                         // 设备当日累计电量(kWh)，可能为 null
+      chg: chg === null ? null : +chg.toFixed(1), dis: dis === null ? null : +dis.toFixed(1),
       ichg: +ichg.toFixed(2), idis: +idis.toFixed(2),   // 按功率积分兜底
-      samples: rows.length, today: i === 0
+      devices: Object.keys(per).length, samples: rows.length, today: i === 0
     });
   }
   return out;
@@ -288,30 +329,41 @@ const server = http.createServer(function (req, res) {
     res.end(JSON.stringify({
       ok: true, mqtt: client.connected ? 'connected' : 'disconnected',
       dir: OPT.dir, days: OPT.days, keptFiles: files.sort(), saved: saved,
-      devices: Object.keys(devices), todayEnergy: live
+      sites: OPT.sites, devices: Object.keys(devices), todayEnergy: live
     }, null, 2));
     return;
   }
+  /* 没登记的站直接 400：别让空站点退化成"不过滤"，把三站数据混成一个站发出去 */
+  function siteOr400(res, site) {
+    if (OPT.sites[site]) return site;
+    res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: 'unknown site: ' + site, sites: Object.keys(OPT.sites) }));
+    return null;
+  }
   if (u.pathname === '/daily') {
     const days = parseInt(u.searchParams.get('days') || String(OPT.days), 10);
+    const site = siteOr400(res, u.searchParams.get('site') || DEF_SITE);
+    if (!site) return;
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ days: days, unit: 'kWh', list: dailySummary(Math.max(1, Math.min(31, days))) }));
+    res.end(JSON.stringify({ site: site, days: days, unit: 'kWh', list: dailySummary(Math.max(1, Math.min(31, days)), site) }));
     return;
   }
   if (u.pathname === '/history') {
     const range = u.searchParams.get('range') || 'days3';
     const step = parseInt(u.searchParams.get('step') || String(OPT.step), 10);
+    const site = siteOr400(res, u.searchParams.get('site') || DEF_SITE);
+    if (!site) return;
     const r = rangeOf(range);
-    const rows = readPoints(r[0], r[1]);
+    const rows = readPoints(r[0], r[1], allowOf(site));
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({
-      range: range, step: step, from: Math.floor(r[0] / 1000), to: Math.floor(r[1] / 1000),
+      site: site, range: range, step: step, from: Math.floor(r[0] / 1000), to: Math.floor(r[1] / 1000),
       raw: rows.length, points: downsample(rows, step)
     }));
     return;
   }
   res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-  res.end('lichu history service\n  GET /healthz\n  GET /history?range=today|yesterday|days3&step=300\n  GET /daily?days=3\n');
+  res.end('lichu history service\n  GET /healthz\n  GET /history?range=today|yesterday|days3&step=300&site=<站>\n  GET /daily?days=3&site=<站>\n');
 });
 
 prune();
