@@ -833,7 +833,14 @@ const server = http.createServer(async function (req, res) {
         })
       });
     }
-    /* 日粒度充放电曲线（近 N 天）：{date, charge, discharge, efficiency} */
+    /* 日粒度充放电曲线（近 N 天）：{date, charge, discharge, efficiency}
+       注意厂家这两个字段名是反的，实测（2026-12-11，同一天三路对照）：
+         5 分钟功率积分 充 396.4 / 放 353.2
+         实时汇总 dailyCharge/dailyDischarge 充 392.1 / 放 355.5
+         日曲线 powerCharge 355.54、powerConsume 392.12
+       即 powerCharge 给的其实是"放电量"，powerConsume 给的是"充电量"；
+       厂家的 efficiency 也是"放电/充电"（355.54/392.12=90.67%，与累计 90.26% 同向）。
+       按字面取会把充放对调，7 日图变成"放比充多"，收益也跟着虚高。 */
     if (u.pathname === '/risen/power-trend') {
       const days = Math.max(1, Math.min(30, parseInt(u.searchParams.get('days') || '7', 10)));
       const pid = state.plant ? state.plant.id : loadCfg().plantId;
@@ -844,11 +851,23 @@ const server = http.createServer(async function (req, res) {
       return json({
         ok: true, days: days,
         points: (d || []).map(function (x) {
-          return { date: x.xset, charge: num(x.powerCharge), discharge: num(x.powerConsume), efficiency: num(x.efficiency) };
+          return { date: x.xset, charge: num(x.powerConsume), discharge: num(x.powerCharge), efficiency: num(x.efficiency) };
         })
       });
     }
     if (u.pathname === '/risen/raw') return json({ ok: true, data: state.raw });
+    /* 调试用（只读）：直接把日粒度曲线的原始对象吐出来，用来核对字段含义。
+       起因：日曲线里 discharge 一直映射到 powerConsume，但 6 天数据都是"放 > 充"，
+       而累计口径的 total 是"放 < 充、效率 90%"，两边打架，得看清厂家到底给了哪些字段。 */
+    if (u.pathname === '/risen/curve-debug') {
+      const days = Math.max(1, Math.min(30, parseInt(u.searchParams.get('days') || '3', 10)));
+      const pid = state.plant ? state.plant.id : loadCfg().plantId;
+      const d = await call('/station/home/plant/power/curve', {
+        queryType: 'DAY', plantId: pid,
+        startTime: dayStartCN(-(days - 1)) + ' 00:00:00', endTime: fmtTime(new Date())
+      });
+      return json({ ok: true, n: (d || []).length, rows: d || [] });
+    }
     if (u.pathname === '/risen/poll') { await poll(); return json({ ok: !state.lastError, last_error: state.lastError }); }
     /* 手动重试登录：清除「密码错误」阻塞并完整试一遍（更新密码后也可用它立即恢复） */
     if (u.pathname === '/risen/relogin' && req.method === 'POST') {

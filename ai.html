@@ -901,7 +901,10 @@ textarea.ledger{
       var chg = Number(p.charge), dis = Number(p.discharge);
       if (!isFinite(chg) || !isFinite(dis) || (!(chg > 0) && !(dis > 0))) return;
       var cur = ledger[p.date] || {};
-      if (Number(cur.chg) >= chg && Number(cur.dis) >= dis) return;
+      /* 云端是洙边唯一的数据源，以它为准（不能再用"只增不减"挡着：
+         服务端早期把 powerCharge/powerConsume 取反过，本地台账里存着错值，
+         不覆盖的话永远改不回来）。 */
+      if (cur.src === 'risen' && Number(cur.chg) === chg && Number(cur.dis) === dis) return;
       ledger[p.date] = { chg: +chg.toFixed(1), dis: +dis.toFixed(1), pv: Number(cur.pv) || 0, src: 'risen', at: Date.now() };
       changed = true;
     });
@@ -913,9 +916,9 @@ textarea.ledger{
       var cur2 = ledger[k] || {};
       var pv2 = Number(d.today.pv_kwh);
       var next = { chg: +cur2.chg || 0, dis: +cur2.dis || 0, pv: Number(cur2.pv) || 0, src: 'risen', at: Date.now() };
-      if (isFinite(chg2) && chg2 > next.chg) next.chg = +chg2.toFixed(1);
-      if (isFinite(dis2) && dis2 > next.dis) next.dis = +dis2.toFixed(1);
-      if (isFinite(pv2) && pv2 > next.pv) next.pv = +pv2.toFixed(1);
+      if (isFinite(chg2)) next.chg = +chg2.toFixed(1);      /* 当日累计以云端为准，允许回落（换天/清零） */
+      if (isFinite(dis2)) next.dis = +dis2.toFixed(1);
+      if (isFinite(pv2) && !(next.pv > 0)) next.pv = +pv2.toFixed(1);   /* 光伏以阳光云为准，这里只兜底 */
       if (next.chg !== cur2.chg || next.dis !== cur2.dis || next.pv !== cur2.pv) { ledger[k] = next; changed = true; }
     }
     if (changed) save(LS_LEDGER, ledger);
@@ -1573,7 +1576,9 @@ textarea.ledger{
       }
       var s = cloudLive.solar;
       var pvS = s ? toNum(s.daily_yield) : null;
-      if (pvS !== null) o.pv = Math.max(o.pv || 0, pvS / 1000);   // 阳光云给 Wh
+      /* 光伏发电量两个来源差 1 kWh 上下（阳光云=逆变器发电量，日升云=光伏电表），
+         统一以阳光云为准：它才对得上 0.261 的机制电价口径。 */
+      if (pvS !== null) o.pv = pvS / 1000;   // 阳光云给 Wh
     } else {
       var p = cloudLive.pv;
       var pvJ = p ? toNum(p.daily_yield) : null;
