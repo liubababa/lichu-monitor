@@ -1274,6 +1274,13 @@ window.GaoteScene3D = (function () {
     rainInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     root.add(rainInst);
 
+    /* 雪：和雨互斥，只在"确实下雪"时出现（见 setWeather） */
+    if (window.SnowFX) {
+      snowFX = SnowFX.create(THREE, { count: 240, areaX: 74, areaZ: 62, top: 28, size: .46 });
+      root.add(snowFX.mesh);
+    snowFX.setOn(snowNow);   /* 天气可能先到、场景后建，这里补一次 */
+    }
+
     buildFactory(root);
 
     /* 大件落地阴影：夜里方向光很弱，铁塔和厂房单靠它会飘在格子上 */
@@ -1676,9 +1683,14 @@ window.GaoteScene3D = (function () {
      solar.js 拿到天气后同时调 GaoteWeather(wx)，两地同一份天气数据 */
   const RAIN_N = 420, rainX = [], rainY = [], rainZ = [], rainV = [];
   let rainInst = null, rainMat = null, precipNow = 0, _rainRM = null;
+  let snowFX = null, snowNow = false, windNow = 0;
   function setWeather(w) {
     const pr = (w && w.precip !== undefined && w.precip !== null) ? Number(w.precip) : 0;
     precipNow = isFinite(pr) ? pr : 0;
+    windNow = w && isFinite(Number(w.wind)) ? Number(w.wind) : 0;
+    /* 该下雪就换成雪花（与雨互斥），判定规则和另两站同一份（js/snow-fx.js） */
+    snowNow = !!(window.SnowFX && SnowFX.isSnow(w) && precipNow > 0);
+    if (snowFX) snowFX.setOn(snowNow);
     if (rainMat) rainMat.opacity = precipNow > 0 ? Math.min(.62, .34 + precipNow * .06) : .5;
   }
   if (typeof window !== 'undefined') window.GaoteWeather = setWeather;
@@ -1691,9 +1703,9 @@ window.GaoteScene3D = (function () {
     if (!renderer.domElement.offsetWidth || !renderer.domElement.offsetHeight) return;
     if (controls) controls.update();
     stepFlow(dt);
-    /* 雨：合批实例每帧下落、落地回绕（无降水时整块隐藏，不花算力） */
+    /* 雨：合批实例每帧下落、落地回绕（无降水 / 下雪时整块隐藏，不花算力） */
     if (rainInst) {
-      rainInst.visible = precipNow > 0;
+      rainInst.visible = precipNow > 0 && !snowNow;
       if (rainInst.visible) {
         const rm2 = _rainRM || (_rainRM = new THREE.Matrix4());
         for (let i = 0; i < RAIN_N; i++) {
@@ -1705,6 +1717,8 @@ window.GaoteScene3D = (function () {
         rainInst.instanceMatrix.needsUpdate = true;
       }
     }
+    /* 雪：慢速下落 + 横向摆动 + 随风斜飘 */
+    if (snowFX && snowFX.isOn()) snowFX.update(dt, t / 1000, windNow, camera.position);
     /* 扫光带：和洙边同一条横向呼吸光带（18s 一轮） */
     if (sweepMesh && sweepMesh.material.opacity > 0) {
       sweepMesh.position.x = -58 + ((t / 1000) % 18) / 18 * 116;

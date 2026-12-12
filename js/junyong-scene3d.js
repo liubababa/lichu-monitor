@@ -41,6 +41,7 @@ window.JunyongScene = (function () {
   var siteGlow = null, sweepMesh = null, sun = null, sunGlow = null, moon = null;
   var cloudGrp = null, rainInst = null, rainMat = null, cloudMats = [], envRT = null;
   var RAIN_N = 420, rainX = [], rainY = [], rainZ = [], rainV = [], _rainM = null;
+  var snowFX = null, snowNow = false, windNow = 0;   /* 下雪时雨丝换成雪花（js/snow-fx.js） */
   /* 三组机组各自的数据；null = 该路没上报（不亮线，不当 0 处理） */
   var data = [ {}, {}, {} ];
   /* 全站口径：没有分机组数据时，用站级光伏功率驱动三栋的光纹（分群数字仍不编） */
@@ -1122,6 +1123,13 @@ window.JunyongScene = (function () {
     }
     rainInst.instanceMatrix.setUsage(T.DynamicDrawUsage);
     root.add(rainInst);
+
+    /* 雪：与雨互斥，只在"确实下雪"时出现（判定见 setWeather） */
+    if (window.SnowFX) {
+      snowFX = SnowFX.create(T, { count: 260, areaX: 92, areaZ: 80, top: 30, size: .46 });
+      root.add(snowFX.mesh);
+    snowFX.setOn(snowNow);   /* 天气可能先到、场景后建，这里补一次 */
+    }
   }
 
   /* 天空当环境贴图：金属、玻璃、柜面才有天光反射（洙边同款做法） */
@@ -1164,9 +1172,10 @@ window.JunyongScene = (function () {
       });
     });
     if (rainInst) {
-      rainInst.visible = Number(wx.precip) > 0;
+      rainInst.visible = Number(wx.precip) > 0 && !snowNow;
       if (rainMat) rainMat.opacity = cf > .5 ? .6 : .45;
     }
+    if (snowFX) snowFX.setOn(snowNow);
     if (sweepMesh) sweepMesh.material.opacity = th.sweep;
   }
 
@@ -1435,6 +1444,8 @@ window.JunyongScene = (function () {
       }
       rainInst.instanceMatrix.needsUpdate = true;
     }
+    /* 雪：慢速下落 + 横向摆动 + 随风斜飘 */
+    if (snowFX && snowFX.isOn()) snowFX.update(dt, ts / 1000, windNow, camera.position);
     if (sweepMesh && sweepMesh.material.opacity > 0) {
       sweepMesh.position.x = -58 + ((ts / 1000) % 18) / 18 * 116;
     }
@@ -1599,6 +1610,8 @@ window.JunyongScene = (function () {
     wx.cloud = w.cloud; wx.precip = w.precip; wx.radiation = w.radiation;
     wx.isDay = (w.is_day === undefined || w.is_day === null) ? null
       : ((w.is_day === 0 || w.is_day === '0') ? 0 : 1);
+    windNow = isFinite(Number(w.wind)) ? Number(w.wind) : 0;
+    snowNow = !!(window.SnowFX && SnowFX.isSnow(w) && Number(w.precip) > 0);
     if (inited) refreshSkyLight();
   }
   return {

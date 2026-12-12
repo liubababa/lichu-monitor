@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
  * 洙边卫生院站 · 光储一体三维场景
  *
  *   两层小楼（白主墙 + 灰腰线 + 大窗，夜里窗户发光）+ 屋顶光伏阵列
@@ -43,6 +43,7 @@ window.SolarScene = (function () {
   let sweepMesh = null, slabEdge = null, siteGlow = null, beacon = null, beaconGlow = null;
   let rainInst = null, rainMat = null;               /* 雨滴合批成一个 InstancedMesh（1 个 draw call） */
   const RAIN_N = 420, rainX = [], rainY = [], rainZ = [], rainV = [];
+  let snowFX = null, snowNow = false, windNow = 0;   /* 下雪时雨丝换成雪花（js/snow-fx.js） */
   let _rainM = null;                                 /* 雨滴矩阵复用的临时对象 */
   const cloudMats = [];                              /* 云朵材质（跟主题换色） */
   let panelMats = [], arrLabelEl = null;
@@ -1430,6 +1431,13 @@ window.SolarScene = (function () {
     rainInst.instanceMatrix.setUsage(T.DynamicDrawUsage);
     root.add(rainInst);
 
+    /* 雪：与雨互斥，只在"确实下雪"时出现（判定见 setWeather） */
+    if (window.SnowFX) {
+      snowFX = SnowFX.create(T, { count: 240, areaX: 80, areaZ: 70, top: 30, size: .46 });
+      root.add(snowFX.mesh);
+    snowFX.setOn(snowNow);   /* 天气可能先到、场景后建，这里补一次 */
+    }
+
     /* ---------- 场景浮标 ---------- */
     /* 第三行先占「今日 -- 度」（与实时版式一致）：原来这里写死的"装机 110.16 kWp"
        会在数据到达前显示成状态行的样子，第一次刷新后就被今日电量盖掉 */
@@ -1545,9 +1553,10 @@ window.SolarScene = (function () {
       });
     }
     if (rainInst) {
-      rainInst.visible = Number(cur.precip) > 0;
+      rainInst.visible = Number(cur.precip) > 0 && !snowNow;
       rainMat.opacity = cf > .5 ? .6 : .45;
     }
+    if (snowFX) snowFX.setOn(snowNow);
   }
 
   function setWeather(w) {
@@ -1556,6 +1565,8 @@ window.SolarScene = (function () {
     cur.precip = w.precip;
     cur.isDay = w.is_day === 0 || w.is_day === '0' ? 0 : 1;
     cur.radiation = w.radiation;
+    windNow = isFinite(Number(w.wind)) ? Number(w.wind) : 0;
+    snowNow = !!(window.SnowFX && SnowFX.isSnow(w) && Number(w.precip) > 0);
     refreshSkyLight();
   }
 
@@ -1915,6 +1926,8 @@ window.SolarScene = (function () {
       }
       rainInst.instanceMatrix.needsUpdate = true;
     }
+    /* 雪：慢速下落 + 横向摆动 + 随风斜飘 */
+    if (snowFX && snowFX.isOn()) snowFX.update(dt, t / 1000, windNow, camera.position);
     /* 扫光带横移（18s 一轮）+ 塔顶航标呼吸 + 氛围粒子缓慢上升 */
     if (sweepMesh && sweepMesh.material.opacity > 0) {
       sweepMesh.position.x = -58 + ((t / 1000) % 18) / 18 * 116;
