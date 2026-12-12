@@ -688,12 +688,42 @@ textarea.ledger{
   /* 两充两放的位置：夜间谷段 + 午间深谷；早峰 + 晚尖峰。权重在 config/ai-prices.json */
 
   /* ---------------- 收益 ---------------- */
+  /* 洙边（光储）：日升云后台给了结算口径的收益 —— 光伏按它的实际单价、储能按每度放电净收益。
+     这里用「累计结算额 ÷ 累计电量」把单价反推出来，AI 页的逐日数字就与三维页
+     「今日收益 / 累计收益」同源同口径；反推不出来（某天接口缺数）才退回山东电价估算。 */
+  var ZRATES = null;
+  function risenRates() {
+    var d = cloudLive && cloudLive.risen;
+    var s = cloudLive && cloudLive.solar;
+    if (!d || !d.revenue || !d.total || !s) return null;
+    var pvT = Number(s.total_yield) / 1000;        /* 阳光云累计发电 Wh → kWh */
+    var disT = Number(d.total.discharge_kwh);
+    var rv = d.revenue;
+    if (!(pvT > 0) || !(disT > 0)) return null;
+    var pv = Number(rv.solar), st = Number(rv.storage);
+    if (!isFinite(pv) || !isFinite(st) || !(pv > 0)) return null;
+    return {
+      pv: pv / pvT,                                 /* 元/kWh 发电量 */
+      dis: st / disT,                               /* 元/kWh 放电量（已扣充电成本） */
+      day: Number(rv.day) || 0,
+      total: Number(rv.total) || (pv + st),
+      solar: pv, storage: st,
+      pvT: pvT, disT: disT
+    };
+  }
+
   function dayRevenue(entry, date) {
-    return entry ? RC.dayRev(entry, date) : null;
+    if (!entry) return null;
+    if (ZRATES) return (Number(entry.pv) || 0) * ZRATES.pv + (Number(entry.dis) || 0) * ZRATES.dis;
+    return RC.dayRev(entry, date);
   }
   /* 拆开给图表提示用：储能套利 / 光伏两块各多少 */
   function revParts(entry, date) {
-    return entry ? RC.parts(entry, date) : null;
+    if (!entry) return null;
+    if (ZRATES) {
+      return { pv: (Number(entry.pv) || 0) * ZRATES.pv, storage: (Number(entry.dis) || 0) * ZRATES.dis };
+    }
+    return RC.parts(entry, date);
   }
 
   /* ---------------- 读取主监控页缓存 ---------------- */
@@ -1492,7 +1522,12 @@ textarea.ledger{
       var base = '按山东 2026 年 ' + ctx.month + ' 月时段：尖峰 <span class="hl">' + p.sharp.toFixed(3) + '</span>、高峰 ' + p.peak.toFixed(3) +
         '、平段 ' + p.flat.toFixed(3) + '、低谷 ' + p.valley.toFixed(3) + '、深谷 <span class="hl">' + p.deep.toFixed(3) + '</span> 元/kWh。';
       if (SITE.kind === 'pv') {
-        return base + '本站光伏按机制电价 <span class="hl">' + cfg.solar.toFixed(3) + ' 元/kWh</span> 折算（估算口径）；储能用这套分时价，加权价差 ' +
+        if (ZRATES) {
+          return '本站收益跟日升云后台结算走：光伏 <span class="hl">' + ZRATES.pv.toFixed(3) + ' 元/kWh</span>（自用为主，比上网的 ' +
+            cfg.solar.toFixed(3) + ' 高）、储能放电 <span class="hl">' + ZRATES.dis.toFixed(3) + ' 元/kWh</span>（已扣充电成本）。' +
+            '山东省时段价（尖 ' + p.sharp.toFixed(3) + ' / 谷 ' + p.valley.toFixed(3) + '）只用来判断该什么时候充放，不再拿去折钱。';
+        }
+        return base + '本站光伏按机制电价 <span class="hl">' + cfg.solar.toFixed(3) + ' 元/kWh</span> 折算（估算口径，厂家不给结算）；储能用这套分时价，加权价差 ' +
           (ctx.spread).toFixed(3) + ' 元/kWh。';
       }
       return base +
@@ -1508,7 +1543,10 @@ textarea.ledger{
       return '本站数据来自：' + (SITE.kind === 'pv'
         ? '阳光云（发电量，5 分钟轮询）、' + (SITE.key === 'zhubian' ? '日升云（储能充放，1 分钟轮询）' : '高特 CCU 经 MQTT 采样（储能，服务器 7×24 记账）') + '、Open-Meteo 天气'
         : '主监控页设备缓存、服务器台账（history 服务 7×24 采样）、Open-Meteo 天气') +
-        '；电价与光伏机制电价在 config/ai-prices.json。收益是<b>代码算的</b>，我只负责解释，不参与计算。';
+        '；' + (ZRATES
+          ? '收益按日升云后台的结算单价折算（光伏 ' + ZRATES.pv.toFixed(3) + '、储能放电 ' + ZRATES.dis.toFixed(3) + ' 元/kWh），与三维页那两格钱同源；'
+          : '电价与光伏机制电价在 config/ai-prices.json，收益是<b>代码算的</b>；') +
+        '我只负责解释，不参与计算。';
     }
     return '这个问题我暂时答不了。你可以问我：<b>这几天赚了多少</b>、<b>明天天气影响</b>、<b>有什么建议</b>、<b>为什么收益下降</b>。';
   }
@@ -1618,6 +1656,9 @@ textarea.ledger{
     } else {
       series = {}; usingDemo = false; using = 'empty';
     }
+    /* 洙边：先从日升云反推结算单价，再算逐日收益（顺序不能反，days() 里就要用） */
+    ZRATES = (SITE.key === 'zhubian') ? risenRates() : null;
+
     var list = days(7);
     var filled = list.filter(function (d) { return d.entry; });
     var sum7 = sum(filled.map(function (d) { return d.rev; }));
@@ -1693,9 +1734,21 @@ textarea.ledger{
     document.getElementById('yestRev').innerHTML = y && y.rev ? money(y.rev) + '<i>元</i>' : '—';
     document.getElementById('tomorrow').innerHTML = tomorrow ? money(tomorrow) + '<i>元</i>' : '—';
     if (SITE.kind === 'pv') {
-      document.getElementById('spreadLabel').textContent = '光伏电价';
-      document.getElementById('spread').innerHTML = cfg.solar.toFixed(3) + '<i>元</i>';
-      document.getElementById('priceTag').textContent = '光伏 ' + cfg.solar.toFixed(3) + ' 元/kWh · 平段 ' + cfg.flat.toFixed(3);
+      if (ZRATES) {
+        /* 洙边有厂家结算：这一格摆"日升云累计结算"，和三维页那两格钱同源，
+           萤幕上不会出现俩数对不上的情况 */
+        document.getElementById('spreadLabel').textContent = '累计结算';
+        document.getElementById('spread').innerHTML = money(ZRATES.total) + '<i>元</i>';
+        document.getElementById('priceTag').textContent =
+          '日升云结算 · 光伏 ' + ZRATES.pv.toFixed(3) + ' / 储能 ' + ZRATES.dis.toFixed(3) + ' 元/kWh';
+        document.getElementById('priceTag').title =
+          '今日结算 ¥' + ZRATES.day.toFixed(2) + '；累计 ¥' + ZRATES.total.toFixed(2) +
+          '（储能 ¥' + ZRATES.storage.toFixed(2) + ' + 光伏 ¥' + ZRATES.solar.toFixed(2) + '），照搬日升云，不重算';
+      } else {
+        document.getElementById('spreadLabel').textContent = '光伏电价';
+        document.getElementById('spread').innerHTML = cfg.solar.toFixed(3) + '<i>元</i>';
+        document.getElementById('priceTag').textContent = '光伏 ' + cfg.solar.toFixed(3) + ' 元/kWh · 平段 ' + cfg.flat.toFixed(3);
+      }
     } else {
       document.getElementById('spreadLabel').textContent = '峰谷价差';
       document.getElementById('spread').innerHTML = spread.toFixed(3) + '<i>元</i>';
@@ -1748,13 +1801,23 @@ textarea.ledger{
     var srcText = using === 'live'
       ? (SITE.kind === 'pv' ? '云端实时（阳光云 / 日升云）' : '设备缓存')
       : (hasServer ? '服务器台账（history 服务）' : '本机台账');
-    document.getElementById('chartNote').textContent = SITE.kind === 'pv'
-      ? '收益 = 光伏发电量 × 机制电价（' + cfg.solar.toFixed(3) + ' 元/kWh，估算）+ 储能放电量 × 加权放电价 − 充电量 × 加权充电价 − 度电成本（' +
-        cfg.om.toFixed(2) + ' 元/kWh）；储能按山东 ' + (new Date().getMonth() + 1) + ' 月分时时段估算。' +
-        (using === 'empty' ? ' 还没有发电或充放电数据。' : ' 数据：' + srcText + '。')
-      : '收益 = 放电量 × 加权放电价 − 充电量 × 加权充电价 − 度电成本（' + cfg.om.toFixed(2) + ' 元/kWh）；电价按山东 ' +
+    var note;
+    if (ZRATES) {
+      note = '收益按日升云结算口径折算：光伏 ' + ZRATES.pv.toFixed(3) + ' 元/kWh（累计结算 ¥' + ZRATES.solar.toFixed(0) +
+        ' ÷ 累计发电 ' + Math.round(ZRATES.pvT) + ' kWh）+ 储能放电 ' + ZRATES.dis.toFixed(3) +
+        ' 元/kWh（累计结算 ¥' + ZRATES.storage.toFixed(0) + ' ÷ 累计放电 ' + Math.round(ZRATES.disT) + ' kWh，已扣充电成本）；' +
+        '与三维页「今日收益 / 累计收益」同源。' +
+        (using === 'empty' ? ' 还没有发电或充放电数据。' : ' 数据：' + srcText + '。');
+    } else if (SITE.kind === 'pv') {
+      note = '收益 = 光伏发电量 × 机制电价（' + cfg.solar.toFixed(3) + ' 元/kWh，估算）+ 储能放电量 × 加权放电价 − 充电量 × 加权充电价 − 度电成本（' +
+        cfg.om.toFixed(2) + ' 元/kWh）；本站厂家不给结算数据，以上为按山东 ' + (new Date().getMonth() + 1) + ' 月分时时段的估算。' +
+        (using === 'empty' ? ' 还没有发电或充放电数据。' : ' 数据：' + srcText + '。');
+    } else {
+      note = '收益 = 放电量 × 加权放电价 − 充电量 × 加权充电价 − 度电成本（' + cfg.om.toFixed(2) + ' 元/kWh）；电价按山东 ' +
         (new Date().getMonth() + 1) + ' 月分时时段估算，平段 ' + cfg.flat.toFixed(3) + ' 元/kWh。' +
         (using === 'empty' ? ' 还没有充放电数据。' : ' 数据：' + srcText + '。');
+    }
+    document.getElementById('chartNote').textContent = note;
 
     if (weather) weather.baseRev = baseRev;
     drawWeather(weather);
