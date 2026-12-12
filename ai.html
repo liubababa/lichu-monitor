@@ -543,6 +543,7 @@ textarea.ledger{
 
 <div class="toast" id="toast"></div>
 
+<script src="js/revenue-core.js?v=20261213a"></script>
 <script>
 /* ============================================================
  * 小力 · AI 能源助手
@@ -592,6 +593,18 @@ textarea.ledger{
   };
 
   var cfg = load(LS_CFG, DEF);
+  var RC = window.RevenueCore;      /* 电价与收益的唯一来源（config/ai-prices.json） */
+  /* 电价相关字段代理到 RevenueCore：这一页任何地方（含设置面板）改电价都落到同一处，
+     监控页「详细信息」读的也是它，两页不会再各算各的 */
+  if (RC) ['om', 'solar', 'flat', 'floatShare', 'disSplit', 'chgSplit', 'months'].forEach(function (k) {
+    try {
+      Object.defineProperty(cfg, k, {
+        enumerable: true,
+        get: function () { return RC.cfg[k]; },
+        set: function (v) { RC.cfg[k] = v; }
+      });
+    } catch (_) {}
+  });
   if (cfg.src === 'demo') cfg.src = 'auto';       /* 老配置里的演示档作废 */
   /* 老配置里没有的字段补默认值（光伏机制电价是这版才加的） */
   if (!isFinite(Number(cfg.solar))) cfg.solar = DEF.solar;
@@ -668,58 +681,19 @@ textarea.ledger{
     if (h >= 16 && h < 22) return 'peak';
     return 'flat';
   }
-  function prices(month) {
-    /* config/ai-prices.json 里按电网公告填死某个月就优先用它 */
-    var ov = cfg.months && cfg.months[String(month)];
-    if (ov && isFinite(Number(ov.sharp)) && isFinite(Number(ov.peak))) {
-      return {
-        sharp: Number(ov.sharp), peak: Number(ov.peak), flat: Number(ov.flat),
-        valley: Number(ov.valley), deep: Number(ov.deep)
-      };
-    }
-    var fixed = cfg.flat - cfg.floatShare;
-    var f = cfg.floatShare;
-    return {
-      sharp: fixed + f * 2.0,
-      peak: fixed + f * 1.7,
-      flat: fixed + f,
-      valley: fixed + f * 0.3,
-      deep: fixed + f * 0.1
-    };
-  }
-  /* 两充两放的位置：夜间谷段 + 午间深谷；早峰 + 晚尖峰。权重可从配置文件改 */
-  function weightedPrices(month) {
-    var p = prices(month);
-    var ds = cfg.disSplit || { sharp: 0.55, peak: 0.45 };
-    var cs = cfg.chgSplit || { deep: 0.55, valley: 0.45 };
-    var dSh = Number(ds.sharp) || 0, dPk = Number(ds.peak) || 0;
-    var cDp = Number(cs.deep) || 0, cVa = Number(cs.valley) || 0;
-    var dSum = (dSh + dPk) || 1, cSum = (cDp + cVa) || 1;
-    return {
-      chg: p.deep * (cDp / cSum) + p.valley * (cVa / cSum),
-      dis: p.sharp * (dSh / dSum) + p.peak * (dPk / dSum),
-      p: p
-    };
-  }
+  /* 电价与收益一律走 js/revenue-core.js（监控页「详细信息」用同一份），
+     这一页不再自己算，免得两处口径又漂开 */
+  function prices(month) { return RC.prices(month); }
+  function weightedPrices(month) { return RC.weighted(month); }
+  /* 两充两放的位置：夜间谷段 + 午间深谷；早峰 + 晚尖峰。权重在 config/ai-prices.json */
 
   /* ---------------- 收益 ---------------- */
   function dayRevenue(entry, date) {
-    if (!entry) return null;
-    var w = weightedPrices(date.getMonth() + 1);
-    var dis = Number(entry.dis) || 0, chg = Number(entry.chg) || 0;
-    var pv = Number(entry.pv) || 0;
-    /* 光储站：光伏发电量 × 机制电价（阳光云只报发电量，不报钱，这里按机制电价折算并标"估算"） */
-    return dis * w.dis - chg * w.chg - dis * cfg.om + pv * cfg.solar;
+    return entry ? RC.dayRev(entry, date) : null;
   }
   /* 拆开给图表提示用：储能套利 / 光伏两块各多少 */
   function revParts(entry, date) {
-    if (!entry) return null;
-    var w = weightedPrices(date.getMonth() + 1);
-    var dis = Number(entry.dis) || 0, chg = Number(entry.chg) || 0;
-    return {
-      storage: dis * w.dis - chg * w.chg - dis * cfg.om,
-      pv: (Number(entry.pv) || 0) * cfg.solar
-    };
+    return entry ? RC.parts(entry, date) : null;
   }
 
   /* ---------------- 读取主监控页缓存 ---------------- */
@@ -884,7 +858,9 @@ textarea.ledger{
       if (!isFinite(chg) || !isFinite(dis)) return;
       var cur = ledger[d.date] || {};
       if (!(chg > 0) && !(dis > 0)) return;
-      if (Number(cur.chg) >= chg - 0.5 && Number(cur.dis) >= dis - 0.5) return;
+      /* 服务端台账是这一页唯一的历史来源：以它为准，允许比本地存的旧值小。
+         以前"只增不减"会把早期算错的偏大值一直留着，监控页修正后这边反而对不上。 */
+      if (cur.src === 'server' && Math.abs(Number(cur.chg) - chg) < 0.2 && Math.abs(Number(cur.dis) - dis) < 0.2) return;
       ledger[d.date] = { chg: +chg.toFixed(1), dis: +dis.toFixed(1), pv: Number(cur.pv) || 0, src: 'server', at: Date.now() };
       changed = true;
     });

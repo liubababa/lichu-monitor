@@ -20,8 +20,19 @@ window.GaoteDetail = (function () {
   const N = (dim, key, opt) => { const v = V(dim, key, opt); return (v === null || v === undefined) ? null : Number(v); };
   const LS_KEY = 'dianzhan.tariff';
 
-  /* 电价与额定参数（默认值可改，存本地） */
-  const DEFAULTS = { cabPower: 250, cabCapacity: 522, tip: 1.20, peak: 0.95, flat: 0.65, valley: 0.35, deep: 0.25 };
+  /* 额定参数存本地；电价不在这里配了 —— 统一走 config/ai-prices.json（js/revenue-core.js）。
+     原来这一页自带一套电价（1.20/0.95/0.65/0.35/0.25），和 AI 助手页的
+     （1.040/0.926/0.660/0.394/0.318）不是一回事，同一天收益能差三成。 */
+  const DEFAULTS = { cabPower: 250, cabCapacity: 522 };
+  /* revenue-core.js 没加载时给个空壳，避免整页崩掉（正常情况下 index.html 里在它前面引入） */
+  const RC = window.RevenueCore || {
+    prices: function () { return { sharp: 0, peak: 0, flat: 0, valley: 0, deep: 0 }; },
+    weighted: function () { return { chg: 0, dis: 0, om: 0, solar: 0, p: {} }; },
+    dayRev: function () { return 0; },
+    parts: function () { return { storage: 0, pv: 0, income: 0, expense: 0 }; },
+    cfg: { om: 0, solar: 0 }
+  };
+  const CUR_M = () => new Date().getMonth() + 1;
   let cfg = Object.assign({}, DEFAULTS, (function () { try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch (_) { return {}; } })());
   function saveCfg() { try { localStorage.setItem(LS_KEY, JSON.stringify(cfg)); } catch (_) {} }
 
@@ -63,12 +74,14 @@ window.GaoteDetail = (function () {
     }
     return null;
   }
-  /* 日收益估算：放电按尖/峰均价、充电按谷/深谷均价（与下方"收益信息"口径一致）
+  /* 日收益估算：直接走全站统一口径（与 AI 助手页同一套算法、同一份电价），
      电量优先取设备当日累计值，缺失时用服务端按功率积分的兜底值 */
   function dayRevenue(d) {
+    if (!d) return null;
     const chg = (d.chg === null || d.chg === undefined) ? d.ichg : d.chg;
     const dis = (d.dis === null || d.dis === undefined) ? d.idis : d.dis;
-    return (dis || 0) * ((cfg.tip + cfg.peak) / 2) - (chg || 0) * ((cfg.valley + cfg.deep) / 2);
+    const dt = d.date ? new Date(d.date + 'T12:00:00') : new Date();
+    return RC.dayRev({ chg: chg || 0, dis: dis || 0, pv: 0 }, dt);
   }
 
   function loadHistory(range) {
@@ -152,8 +165,9 @@ window.GaoteDetail = (function () {
     }
     return { tip: 0, peak: 0, flat: 0, valley: 0, deep: 0 };
   }
-  function money(t) {                       // 分时电量 × 电价
-    return (t.tip || 0) * cfg.tip + (t.peak || 0) * cfg.peak + (t.flat || 0) * cfg.flat + (t.valley || 0) * cfg.valley + (t.deep || 0) * cfg.deep;
+  function money(t) {                       // 分时电量 × 电价（分时电量真上报时用；没上报走下面的估算）
+    const p = RC.prices(CUR_M());
+    return (t.tip || 0) * p.sharp + (t.peak || 0) * p.peak + (t.flat || 0) * p.flat + (t.valley || 0) * p.valley + (t.deep || 0) * p.deep;
   }
   function touTotal(t) { return (t.tip || 0) + (t.peak || 0) + (t.flat || 0) + (t.valley || 0) + (t.deep || 0); }
 
@@ -190,12 +204,17 @@ window.GaoteDetail = (function () {
     /* 分时电量（累计充/放电，取自电表正/反向分时电能） */
     const chgTou = sumTou('meter-lems-antireflux', false);
     const disTou = sumTou('meter-lems-antireflux', true);
-    let income = money(disTou), expense = money(chgTou);
-    /* 电表没上报分时电量时，用累计电量 × 电价估算（放电按尖/峰均价、充电按谷/深谷均价） */
-    let estimatedMoney = false;
-    if (touTotal(chgTou) === 0 && touTotal(disTou) === 0 && (totChg || totDis)) {
-      income = (totDis || 0) * ((cfg.tip + cfg.peak) / 2);
-      expense = (totChg || 0) * ((cfg.valley + cfg.deep) / 2);
+    let income, expense, estimatedMoney = false;
+    const pNow = RC.prices(CUR_M());
+    if (touTotal(chgTou) > 0 || touTotal(disTou) > 0) {
+      /* 电表真上报了分时电量：按分时电量 × 分时电价（比加权估算更准） */
+      income = money(disTou); expense = money(chgTou);
+      /* 度电成本同样只按放电量计，保持与 AI 助手页净收益口径一致 */
+      expense += touTotal(disTou) * (RC.cfg.om || 0);
+    } else {
+      /* 没上报：累计电量 × 加权价（全站统一口径，跟 AI 助手页一致） */
+      const pt = RC.parts({ chg: totChg || 0, dis: totDis || 0, pv: 0 }, new Date());
+      income = pt.income; expense = pt.expense;
       estimatedMoney = true;
     }
     const profit = income - expense;
@@ -215,25 +234,32 @@ window.GaoteDetail = (function () {
     const bar = el('div', 'dt-bar');
     const st = byId('stationName');
     bar.appendChild(el('b', '', (st && st.textContent && st.textContent !== '--') ? st.textContent : '储能电站'));
-    bar.appendChild(el('span', 'dt-time', '数据更新时间 ' + tt + '　·　电价：尖' + cfg.tip + ' / 峰' + cfg.peak + ' / 平' + cfg.flat + ' / 谷' + cfg.valley + ' / 深谷' + cfg.deep + ' 元·kWh⁻¹'));
+    bar.appendChild(el('span', 'dt-time', '数据更新时间 ' + tt + '　·　电价：尖' + pNow.sharp.toFixed(3) + ' / 峰' + pNow.peak.toFixed(3) + ' / 平' + pNow.flat.toFixed(3) + ' / 谷' + pNow.valley.toFixed(3) + ' / 深谷' + pNow.deep.toFixed(3) + ' 元·kWh⁻¹（config/ai-prices.json，与 AI 助手页同源）'));
     const btn = el('button', 'mq-btn', '电价与额定参数');
     btn.addEventListener('click', toggleTariff);
     bar.appendChild(btn);
     host.appendChild(bar);
 
-    /* 电价配置（默认折叠） */
+    /* 额定参数可改（存本地）；电价只读，统一在 config/ai-prices.json 里改 */
     const tf = el('div', 'dt-tariff hidden');
     tf.id = 'dtTariff';
     tf.innerHTML = '<div class="dt-tf-grid"></div>';
-    [['cabPower', '装机功率(kW)'], ['cabCapacity', '装机容量(kWh)'], ['tip', '尖电价'], ['peak', '峰电价'], ['flat', '平电价'], ['valley', '谷电价'], ['deep', '深谷电价']]
-      .forEach(function ([k, label]) {
+    const tfGrid = tf.querySelector('.dt-tf-grid');
+    [['cabPower', '装机功率(kW)'], ['cabCapacity', '装机容量(kWh)']].forEach(function ([k, label]) {
+      const l = el('label', 'dt-tf');
+      l.appendChild(el('span', '', label));
+      const inp = el('input');
+      inp.type = 'number'; inp.step = '0.01'; inp.value = cfg[k];
+      inp.addEventListener('change', function () { cfg[k] = parseFloat(inp.value) || 0; saveCfg(); render(); });
+      l.appendChild(inp);
+      tfGrid.appendChild(l);
+    });
+    [['尖电价', pNow.sharp], ['峰电价', pNow.peak], ['平电价', pNow.flat], ['谷电价', pNow.valley], ['深谷电价', pNow.deep]]
+      .forEach(function ([label, v]) {
         const l = el('label', 'dt-tf');
         l.appendChild(el('span', '', label));
-        const inp = el('input');
-        inp.type = 'number'; inp.step = '0.01'; inp.value = cfg[k];
-        inp.addEventListener('change', function () { cfg[k] = parseFloat(inp.value) || 0; saveCfg(); render(); });
-        l.appendChild(inp);
-        tf.querySelector('.dt-tf-grid').appendChild(l);
+        l.appendChild(el('b', '', v.toFixed(3)));
+        tfGrid.appendChild(l);
       });
     host.appendChild(tf);
 
@@ -315,8 +341,8 @@ window.GaoteDetail = (function () {
 
     const pMoney = el('section', 'dt-panel');
     pMoney.appendChild(el('div', 'dt-ptitle', estimatedMoney
-      ? '收益信息（按配置电价与累计电量估算，电表分时电量未上报）'
-      : '收益信息（按当前电价折算）'));
+      ? '收益信息（放电×加权放价 − 充电×加权充价 − 放电×' + (RC.cfg.om || 0).toFixed(2) + ' 度电成本；与 AI 助手页同一算法）'
+      : '收益信息（按电表分时电量折算，已含度电成本）'));
     const mg = el('div', 'dt-money');
     [['累计收益', profit], ['放电收入', income], ['充电总支出', expense], ['昨日收益', yesterdayRevenue()]].forEach(function ([k, v]) {
       const r = el('div', 'dt-kv');
@@ -333,10 +359,10 @@ window.GaoteDetail = (function () {
     const dRows = dailyRows();
     const dToday = dRows.filter(function (d) { return d.today && !Number(d.dis || d.idis); })[0];
     colR.appendChild(panel('收益趋势统计',
-      dRows.length ? '每日收益估算（元）' : '累计收益估算（元，按累计电量 × 电价）',
+      dRows.length ? '每日收益估算（元）' : '累计收益估算（元，按累计电量 × 加权电价）',
       'dtChartPay',
       dRows.length
-        ? '按日电量 × 电价估算（放电按尖/峰均价、充电按谷/深谷均价）；带 ＊ 为当日实时累计'
+        ? '按日电量 × 加权电价估算（放电 55% 尖 + 45% 峰、充电 55% 深谷 + 45% 谷，扣 0.03 度电成本）；带 ＊ 为当日实时累计'
           + (dToday ? '；今日尚未放电，暂为负值属正常' : '')
         : '柱上数字即数值，鼠标悬停不再弹提示框'));
     colR.appendChild(panel('充放电量统计', '今日充 / 放电量（kWh）', 'dtChartCycle', '纵轴从 0 起，柱长即为数值比例'));
