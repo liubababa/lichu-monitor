@@ -270,8 +270,39 @@ function fmtDay(ms) {
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
 }
 
-/* 按天汇总：日电量取当天采样里的最大值（设备计数器当日累计），另外给出按功率积分的兜底值。
-   多柜站点按设备分开算再相加 —— 每台柜有自己的当日累计器，混在一起取 max 会串数。 */
+/* 找这台设备"上一段数据的最后一条"，当作今天计数的起点。
+   设备跨零点不清零时，这段残留必须先扣掉；今天 00:04 才上线的柜子首帧是 0，
+   过一会儿 MQTT 又把昨天末尾的 250 补过来，只看当天首帧就会凭空多算 250 kWh。
+   往最多 7 天找，是为了跨过设备整段掉线的日子。 */
+const prevCache = {};
+function lastBefore(sn, dayStart, allow, back) {
+  for (let k = 1; k <= (back || 7); k++) {
+    const t0 = dayStart - k * 86400000;
+    const key = t0 + '|' + sn;
+    let hit = prevCache[key];
+    if (hit === undefined) {
+      hit = null;
+      const f = dayFile(t0);
+      if (fs.existsSync(f)) {
+        const lines = fs.readFileSync(f, 'utf8').split('\n');
+        for (let i = lines.length - 1; i >= 0; i--) {
+          if (!lines[i]) continue;
+          let r = null;
+          try { r = JSON.parse(lines[i]); } catch (_) { continue; }
+          if (!r || r.sn !== sn) continue;
+          if (allow && !allow.has(r.sn)) continue;
+          if (isFinite(r.chg) || isFinite(r.dis)) { hit = r; break; }
+        }
+      }
+      prevCache[key] = hit;
+    }
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/* 按天汇总：日电量 = 设备"当日累计"计数器（扣掉跨零点残留）与功率积分两路互校。
+   多柜站点按设备分开算再相加 —— 每台柜有自己的计数器，混在一起取 max 会串数。 */
 function dailySummary(days, site) {
   const allow = allowOf(site || DEF_SITE);
   const d0 = new Date(); d0.setHours(0, 0, 0, 0);
@@ -281,16 +312,47 @@ function dailySummary(days, site) {
     const from = today0 - i * 86400000;
     const to = from + 86400000 - 1;
     const rows = readPoints(from, to, allow);
-    const per = {};      // sn -> { chg, dis }
+    const per = {};      // sn -> 计数器基线 / 已结算 / 峰值
     const integ = {};    // sn -> { ichg, idis, prev }
+    /* 设备的"当日累计充/放电量"跨零点不一定清零，实测三台柜各不相同：
+         037 到 05:11 才归零，可它 02:00 就在充电——那 221 kWh 全在"回落前"那段；
+         066 一整天没归零，昨天残留的 250 kWh 一直挂在放电上；
+         东明 038 则在 00:10 就干净归零。
+       以前取"最后一次回落之后的最大值"，把清零前真实发生的量整段扔掉，
+       峻涌因此出现"放 1,099 > 充 1,091"这种物理上不可能的数（凌晨从 SOC 5% 起步）。
+       现在把它当分段计数器：以昨日末值作基线，回落时结算「峰值 − 基线」并重置基线，
+       最后再结算「末值 − 基线」。037 充电 = (522−301) + 42 = 263，与积分 263.0 对上。 */
+    function stepCnt(v, st, baseK, accK, peakK) {
+      if (!isFinite(v)) return;
+      if (st[baseK] === null) { st[baseK] = v; st[peakK] = v; return; }
+      if (v < st[peakK]) {
+        /* 只有"真清零"才结算：回落后的值要明显低于峰值（≤20%）。
+           否则是补传旧帧、多机掉线造成的抖动（066 今天就出现过 679→250 的假回落），
+           当清零处理会把同一段电算两遍。 */
+        if (st[peakK] > 0 && v <= st[peakK] * 0.2) {
+          st[accK] += Math.max(0, st[peakK] - st[baseK]);
+          st[baseK] = v; st[peakK] = v;
+        }
+        return;
+      }
+      if (v > st[peakK]) st[peakK] = v;
+    }
     rows.forEach(function (r) {
       const sn = r.sn || '?';
-      const s = per[sn] || (per[sn] = { chg: null, dis: null });
-      /* 设备的"当日累计"跨零点不一定清零（实测：今天最早的样本还是昨天末尾的 507/459，
-         到白天某个时刻才回落到 499/0），所以不能简单取当天最大值——
-         按"最后一次回落之后的最大值"取当天累计，回落前的那段是昨天的残留 */
-      if (isFinite(r.chg)) s.chg = (s.chg !== null && r.chg < s.chg) ? r.chg : ((s.chg === null) ? r.chg : Math.max(s.chg, r.chg));
-      if (isFinite(r.dis)) s.dis = (s.dis !== null && r.dis < s.dis) ? r.dis : ((s.dis === null) ? r.dis : Math.max(s.dis, r.dis));
+      let s = per[sn];
+      if (!s) {
+        const seed = lastBefore(sn, from, allow, 7);
+        s = per[sn] = {
+          baseC: seed && isFinite(seed.chg) ? seed.chg : null,
+          accC: 0, peakC: null,
+          baseD: seed && isFinite(seed.dis) ? seed.dis : null,
+          accD: 0, peakD: null
+        };
+        if (s.baseC !== null) s.peakC = s.baseC;
+        if (s.baseD !== null) s.peakD = s.baseD;
+      }
+      stepCnt(r.chg, s, 'baseC', 'accC', 'peakC');
+      stepCnt(r.dis, s, 'baseD', 'accD', 'peakD');
       const it = integ[sn] || (integ[sn] = { ichg: 0, idis: 0, prev: null });
       if (it.prev && isFinite(r.p)) {
         const dt = (r.t - it.prev.t) / 1000;
@@ -301,17 +363,37 @@ function dailySummary(days, site) {
       }
       it.prev = r;
     });
+    /* 两路口径逐台互校：偏差超过 max(20 kWh, 10%) 就说明计数器不可信（残留/清零没抓到），
+       改用功率积分。偏差在阈值内的用计数器，它比积分更精确（不受采样间隔影响）。 */
     let chg = null, dis = null, ichg = 0, idis = 0;
+    const detail = [];
     Object.keys(per).forEach(function (sn) {
-      if (isFinite(per[sn].chg)) chg = (chg === null ? 0 : chg) + per[sn].chg;
-      if (isFinite(per[sn].dis)) dis = (dis === null ? 0 : dis) + per[sn].dis;
+      const s = per[sn];
+      const it = integ[sn] || { ichg: 0, idis: 0 };
+      const cDev = s.baseC === null ? null : s.accC + Math.max(0, s.peakC - s.baseC);
+      const dDev = s.baseD === null ? null : s.accD + Math.max(0, s.peakD - s.baseD);
+      function pick(dev, intg) {
+        if (!(intg > 0)) return dev;
+        if (dev === null) return +intg.toFixed(1);
+        if (Math.abs(dev - intg) > Math.max(20, intg * 0.1)) return +intg.toFixed(1);
+        return dev;
+      }
+      const c = pick(cDev, it.ichg), dd = pick(dDev, it.idis);
+      if (c !== null) chg = (chg === null ? 0 : chg) + c;
+      if (dd !== null) dis = (dis === null ? 0 : dis) + dd;
+      ichg += it.ichg; idis += it.idis;
+      detail.push({
+        sn: sn, chg: c === null ? null : +c.toFixed(1), dis: dd === null ? null : +dd.toFixed(1),
+        chgDev: cDev === null ? null : +cDev.toFixed(1), disDev: dDev === null ? null : +dDev.toFixed(1),
+        ichg: +it.ichg.toFixed(1), idis: +it.idis.toFixed(1), src: (c === cDev && dd === dDev) ? 'dev' : 'mix'
+      });
     });
-    Object.keys(integ).forEach(function (sn) { ichg += integ[sn].ichg; idis += integ[sn].idis; });
     out.push({
       date: fmtDay(from), day: i === 0 ? '今日' : (i === 1 ? '昨日' : fmtDay(from).slice(5)),
       chg: chg === null ? null : +chg.toFixed(1), dis: dis === null ? null : +dis.toFixed(1),
-      ichg: +ichg.toFixed(2), idis: +idis.toFixed(2),   // 按功率积分兜底
-      devices: Object.keys(per).length, samples: rows.length, today: i === 0
+      ichg: +ichg.toFixed(2), idis: +idis.toFixed(2),   // 按功率积分（独立口径，用来对账）
+      devices: Object.keys(per).length, samples: rows.length, today: i === 0,
+      detail: detail
     });
   }
   return out;

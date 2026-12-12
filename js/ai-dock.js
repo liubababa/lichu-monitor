@@ -142,14 +142,35 @@ window.AiDock = (function () {
     return Promise.resolve(null);
   }
 
+  /* 当日充放电量：不要再拿设备自报的"当日累计"直接显示——三台 CCU 跨零点清零的时刻
+     各不相同（037 到 05:11 才归零、066 一整天没归零），原始值里混着昨天的残留，
+     竣涌就会播成"充 1,091 · 放 1,099"这种放电比充电还多的假数。
+     统一走服务端 /daily（那边按分段计数器结算好了），三处显示口径一致。 */
+  var dailyCache = {};
+  function pullDaily(site, force) {
+    var c = dailyCache[site.key];
+    if (!force && c && Date.now() - c.at < CLOUD_TICK - 2000) return Promise.resolve(c);
+    return getJSON('/daily?days=1&site=' + site.key).then(function (j) {
+      var row = j && j.list && j.list[j.list.length - 1];
+      c = dailyCache[site.key] = {
+        at: Date.now(),
+        chg: row ? num(row.chg) : null,
+        dis: row ? num(row.dis) : null
+      };
+      return c;
+    }).catch(function () { return c || null; });
+  }
+
   /* ---------- 组装一句话 ---------- */
   function buildText(site, d) {
     if (site.key === 'dongming') {
-      if (!d) return { state: 'off', text: '还在等设备数据…' };
+      if (!d || (d.chg === null && d.dis === null && (d.soc === null || d.soc === undefined))) {
+        return { state: 'off', text: '还在等设备数据…' };
+      }
       return {
         state: 'ok',
         text: '今日充 <em>' + thousands(d.chg || 0) + '</em> · 放 <em>' + thousands(d.dis || 0) + '</em> kWh' +
-          (d.soc !== null ? '，SOC <em>' + Math.round(d.soc) + '%</em>' : '')
+          ((d.soc !== null && d.soc !== undefined) ? '，SOC <em>' + Math.round(d.soc) + '%</em>' : '')
       };
     }
     if (site.key === 'zhubian') {
@@ -164,13 +185,15 @@ window.AiDock = (function () {
           '</em> · 放 <em>' + thousands(dis || 0) + '</em> kWh'
       };
     }
-    /* 峻涌：光伏走阳光云，储能走页面 MQTT */
+    /* 峻涌：光伏走阳光云，储能充放走服务端台账（口径与 ai.html 一致） */
     var pvJ = d && d.pv && num(d.pv.daily_yield) !== null ? num(d.pv.daily_yield) / 1000 : null;
-    var live = d && d.live;
-    if (pvJ === null && !live) return { state: 'off', text: '还没读到光伏 / 储能数据…' };
+    var hasCnt = d && (d.chg !== null || d.dis !== null);
+    if (pvJ === null && !hasCnt) return { state: 'off', text: '还没读到光伏 / 储能数据…' };
     var parts = [];
     if (pvJ !== null) parts.push('今日光伏 <em>' + thousands(pvJ) + '</em> kWh');
-    if (live) parts.push('储能充 <em>' + thousands(live.chg || 0) + '</em> · 放 <em>' + thousands(live.dis || 0) + '</em> kWh');
+    if (hasCnt) {
+      parts.push('储能充 <em>' + thousands(d.chg || 0) + '</em> · 放 <em>' + thousands(d.dis || 0) + '</em> kWh');
+    }
     return { state: 'ok', text: parts.join('，') };
   }
 
@@ -304,15 +327,28 @@ window.AiDock = (function () {
       }
       if (site.key === 'dongming') {
         var d = liveDongming();
-        if (d) { recordDay(site, d.chg, d.dis); setSoc(inst, d.soc); }
-        paint(inst, buildText(site, d));
+        pullDaily(site).then(function (day) {
+          if (d) setSoc(inst, d.soc);
+          if (day) recordDay(site, day.chg, day.dis);
+          var text = {
+            chg: day ? day.chg : null,
+            dis: day ? day.dis : null,
+            soc: d ? d.soc : null
+          };
+          paint(inst, buildText(site, text));
+        });
         return;
       }
       if (site.key === 'junyong') {
-        pullCloud(site).then(function (c) {
-          var live = liveJunyong(site.sns);
-          if (live) recordDay(site, live.chg, live.dis);
-          paint(inst, buildText(site, { pv: c && c.pv, live: live }));
+        Promise.all([pullCloud(site), pullDaily(site)]).then(function (r) {
+          var c = r[0], day = r[1], live = liveJunyong(site.sns);
+          if (live) setSoc(inst, live.soc);
+          if (day) recordDay(site, day.chg, day.dis);
+          paint(inst, buildText(site, {
+            pv: c && c.pv,
+            chg: day ? day.chg : null,
+            dis: day ? day.dis : null
+          }));
         });
         return;
       }
