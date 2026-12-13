@@ -170,7 +170,7 @@ window.addEventListener('error', function (e) {
   function gridKw(g) { return g.load - g.pv - g.st; }      /* 正 = 取电 */
 
   /* 与 js/junyong-scene3d.js 的 cond() 同一套判据（这里是复算，用于右侧表格）：
-     充电时光伏先充储能，剩余才供厂房；放电时储能先顶厂房，不够的才由光伏补；
+     甲方口径 2026-12-13：只要光伏有出力，就同时朝厂房和储能供电——工况 2 与储能充没充无关；
      电网→储能只在光伏不足以覆盖充电功率时成立；储能→厂房必须有负荷。
      储能放电大于本群负荷时，多出来的只能上送，标「数据矛盾」。 */
   function judge(g) {
