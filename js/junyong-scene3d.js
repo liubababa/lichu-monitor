@@ -843,12 +843,12 @@ window.JunyongScene = (function () {
       : (hasLoad ? Math.max(0, pv + st - surplus) : null);
     var pvOn = hasPv && pv > .5, chg = hasSt && st < -.5, dis = hasSt && st > .5;
     var sell = hasGrid && surplus > .3, buy = hasGrid && surplus < -.3;
-    /* 充电：光伏先充储能，剩余才供厂房；放电：储能先顶厂房，不够的才由光伏补。
-       与画面 pvh / stoh 两条线的画法一致，避免光伏和储能都说自己在供同一份负荷 */
-    var loadLeft = loadEff == null ? 0
-      : Math.max(0, loadEff - (dis ? Math.min(st, loadEff) : 0));
+    /* 甲方口径（2026-12-13 现场会明确）：**只要有光伏出力，就同时朝厂房和储能供电**——
+       不再要求"光伏先扣掉充电那一份、剩下的才轮到厂房"；画面 pvh 与 sto 两条线同时亮、
+       浮标写 1+2。光伏够不够充电由 5（电网补储能）单独表达：pv < 充电功率时 5 成立，
+       说明缺的那部分从电网买，不影响光伏仍在给厂房供电。 */
     var charge = chg ? -st : 0;
-    var pvToLoad = pvOn && loadEff != null && loadLeft > .3 && (!chg || pv > charge + .3);
+    var pvToLoad = pvOn && loadEff != null && loadEff > .3;
     /* 没有分群光伏就判断不了“电网是不是在补充电”，5 不硬猜 */
     var gridToStorage = !!(hasPv && chg && buy && pv < charge - .3);
     /* 储能放电超过本群负荷：多出来的只能上送；六工况里没有「储能→电网」，

@@ -392,8 +392,7 @@ window.addEventListener('error', function (e) {
     var pvOn = g.pv > .5, chg = g.st < -.5, dis = g.st > .5;
     var sell = surplus > .3, buy = surplus < -.3;
     var charge = chg ? -g.st : 0;
-    var loadLeft = Math.max(0, loadEff - (dis ? Math.min(g.st, loadEff) : 0));
-    var pvToLoad = pvOn && loadLeft > .3 && (!chg || g.pv > charge + .3);
+    var pvToLoad = pvOn && loadEff > .3;   /* 甲方口径 2026-12-13：有光伏出力即算供厂房 */
     var gridToStorage = chg && buy && g.pv < charge - .3;
     var its = [];
     if (pvOn && chg) its.push('1');
