@@ -1528,20 +1528,18 @@ window.GaoteScene3D = (function () {
         const hasGp = mv !== null && isFinite(mv);
         const gv = hasGp ? mv : 0;
         if (fl.fac) {
-          /* 电网 → 厂房 直供线：只在"储能没在供电"（充电 / 待机）时才可能亮——
-             现场口径（2026-10-27）：储能供电时电网不供电，两者不同时供厂房，
-             所以储能放电期间这条一律不亮（关口取电只体现在并网点浮标的数值上）。
-             真正送进厂房的 = 关口取电 − 储能充电吃掉的那部分：
+          /* 电网 → 厂房 直供线：原来"储能放电期间一律不亮"（2026-10-27 口径：储能供电时电网不供电），
+             但储能不够用、关口仍在买电时，电网确实在供厂房——线不亮就跟并网点"受电 83.4 kW"打架
+             （2026-12-13 修正）。真正送进厂房的 = 关口取电 − 储能充电吃掉的那部分：
              两者差不多（工况②）说明厂房没负荷，这条不亮；待机时关口取电都进厂房 */
           const facP = chgNow ? Math.max(0, gv - Math.abs(pNum)) : Math.max(0, gv);
-          fl.dir = (!disNow && hasGp && facP > 0.5) ? -1 : 0;
+          fl.dir = (hasGp && facP > 0.5) ? -1 : 0;
         } else if (disNow) {
-          /* 并网线（全站出线 → 铁塔）：储能供电时电网不供电（现场口径 2026-10-27）——
-             储能放电期间关口就是在取电，这条也不亮（表读数只体现在并网点浮标上），
-             只有余电上网（关口在馈电）才亮橙、从站内上塔；
-             阈值跟工况③ 的"余电上网"共用同一个 tol，免得文字写"余电上网"、塔线却不亮 */
+          /* 并网线（全站出线 → 铁塔）：原来放电期间只有余电上网才亮（口径 2026-10-27），
+             现在跟关口表实际方向走——受电亮蓝（塔 → 站内）、馈电亮橙（站内 → 塔），
+             免得并网点写着"受电 83.4 kW"、塔线却一条都不动（2026-12-13 修正） */
           const tol = Math.max(1.5, Math.abs(pNum) * .08);
-          fl.dir = (hasGp && gv < -tol) ? 1 : 0;
+          fl.dir = !hasGp ? 0 : (gv < -tol ? 1 : (gv > tol ? -1 : 0));
         } else if (hasGp) {
           fl.dir = gv > 0.5 ? -1 : (gv < -0.5 ? 1 : 0);
         } else {
@@ -1584,10 +1582,13 @@ window.GaoteScene3D = (function () {
     /* 供电工况（现场三种）：
        ① 电网供电 + 储能充电：电塔既供厂房、又给储能充电（充电时默认这一种）
        ② 电网只给储能充电：厂房无负荷，关口功率 ≈ 储能充电功率（差得小 = 只充电）
-       ③ 储能供厂房：储能放电期间一律算储能供电（电网不同时供电，2026-10-27 现场口径）
+       ③ 储能供厂房：储能放电期间再按关口方向分三档——受电 = 储能 + 电网一起供，
+          无交换 = 储能单独供，馈电 = 储能供厂房 + 余电上网
        判据：储能功率符号 + 关口表功率（表没上报时，充电按①、放电按③，不臆造）
        只有③才是"储能送厂房"；①②里厂房是电网在供，不能显示成"待机" */
     facOn = disNow;
+    /* 关口受电（正 = 从电网取电，负 = 往电网送电）；null = 表没数据，不参与计算 */
+    const gridIn = (mv === null || !isFinite(mv)) ? null : Math.max(0, mv);
     let powerMode = '—', powerModeTxt = '待机', powerModeNote = '储能无充放，厂房由电网供电';
     if (chgNow) {
       const onlyChg = (mv !== null && Math.abs(Math.abs(mv) - Math.abs(pNum)) < Math.max(1.5, Math.abs(pNum) * .08));
@@ -1599,9 +1600,10 @@ window.GaoteScene3D = (function () {
         powerModeNote = (mv === null ? '电塔供厂房并给储能充电（关口表暂无数据）' : '电塔供厂房，同时给储能充电');
       }
     } else if (disNow) {
-      /* ③ 只说明"储能放电供电"这一件事。现场口径（2026-10-27）：储能供电时电网不供电——
-         不再按关口方向分"储能 + 电网一起供"那一档，放电期间一律按"储能供厂房"写；
-         关口取电与否只体现在并网点浮标的数值上，不进工况文案（余电上网是馈电，仍照写） */
+      /* ③ 储能放电。2026-10-27 原口径是"储能供电时电网不供电"，放电期间一律写"储能单独供厂房"；
+         但现场会出现储能 200 kW 顶着、关口仍在买 83 kW 的情况（储能不够用 / 站内还有别的负荷）——
+         那一刻并网点明写"受电 83.4 kW"，文案却写"电网不参与供电"，界面自己打架。
+         2026-12-13 修正：放电时按关口方向分三档，受电就写"储能 + 电网共同供厂房"，数值也把电网那一路加上。 */
       const tol = Math.max(1.5, Math.abs(pNum) * .08);
       powerMode = '③';
       if (mv === null) {
@@ -1609,7 +1611,8 @@ window.GaoteScene3D = (function () {
       } else if (mv < -tol) {
         powerModeTxt = '储能供厂房 + 余电上网'; powerModeNote = '储能放电供厂房，余电往电网送';
       } else if (mv > tol) {
-        powerModeTxt = '储能单独供厂房'; powerModeNote = '储能放电直供厂房，电网不参与供电';
+        powerModeTxt = '储能 + 电网共同供厂房';
+        powerModeNote = '储能 ' + f(emuP, 1, ' kW') + ' + 电网 ' + f(mv, 1, ' kW') + '，一起供厂房';
       } else {
         powerModeTxt = '储能单独供厂房'; powerModeNote = '储能放电直供厂房，关口基本不交换';
       }
@@ -1624,10 +1627,13 @@ window.GaoteScene3D = (function () {
       facWinBase = wb * (day ? .3 : .58);
     }
     if (facLabelEl) {
-      /* 数值行固定是"受电 x kW"（版式：名称 / 受电功率 / 供电工况）：
-         储能供电时就是储能功率；充电 / 待机时是电网进线（关口取电 − 储能充电吃掉的部分），
+      /* 数值行固定是"受电 x kW"（版式：名称 / 受电功率 / 供电工况）。
+         放电时 = 储能直供 + 电网补充（原来只取 PCS，漏掉关口那一路，200.2 的厂房配 83.4 的买电摆在一起说不通）；
+         充电 / 待机时是电网进线（关口取电 − 储能充电吃掉的部分），
          正好与电网→厂房直供线"真正送进厂房的那部分"同口径（见上面 stepFlow） */
-      const facKw = facOn ? emuP : (mv === null ? null : Math.max(0, mv - (chgNow ? Math.abs(pNum) : 0)));
+      const facKw = facOn
+        ? (gridIn === null ? emuP : emuP + gridIn)
+        : (mv === null ? null : Math.max(0, mv - (chgNow ? Math.abs(pNum) : 0)));
       facLabelEl.innerHTML = '<b>厂房（工厂用电）</b><i>受电 '
         + (facKw === null ? '-- kW' : f(facKw, 1, ' kW')) + '</i>'
         /* 第三行恒在（同峻涌厂房浮标）：原来没工况时整行不输出，标签高度会跳一下 */
@@ -1638,7 +1644,9 @@ window.GaoteScene3D = (function () {
     if (cardEls.factory) setCard('factory', '厂房（工厂用电）', [
       ['当前工况', powerMode + ' ' + powerModeTxt],
       ['工况说明', powerModeNote],
-      ['厂房进线', facOn ? ('储能直供 ' + f(emuP, 1, ' kW')) : '由电网供电'],
+      ['厂房进线', facOn
+        ? ('储能直供 ' + f(emuP, 1, ' kW') + (gridIn !== null && gridIn > .5 ? ' + 电网 ' + f(gridIn, 1, ' kW') : ''))
+        : '由电网供电'],
       ['并网点功率', f(GaoteService.val('meter-lems-antireflux', 'meter_tot_p'), 1, ' kW')],
       ['储能 SOC', f(emuSoc, 1, '%')]
     ], facOn ? '储能直供中' : powerModeTxt);
