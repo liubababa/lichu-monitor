@@ -1,0 +1,23 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:#000;overflow:hidden}iframe{width:1600px;height:900px;border:0;display:block}</style></head>
+<body>
+<script>
+  var q = new URLSearchParams(location.search);
+  if (q.get('theme')) { try { localStorage.setItem('dianzhan.theme', q.get('theme')); } catch (e) {} }
+  var f = document.createElement('iframe');
+  f.src = '/index.html?station=' + (q.get('st') || 'junyong');
+  document.body.appendChild(f);
+  var wx = { rain: { cloud: 82, precip: 2.6, is_day: 1, radiation: 260 },
+             sun: { cloud: 6, precip: 0, is_day: 1, radiation: 880 },
+             night: { cloud: 30, precip: 0, is_day: 0, radiation: 0 } };
+  var want = wx[q.get('wx')];
+  var t = setInterval(function () {
+    try {
+      if (want && f.contentWindow.JunyongScene && f.contentWindow.JunyongScene.ready()) {
+        f.contentWindow.JunyongScene.setWeather(want);
+        clearInterval(t);
+      }
+    } catch (e) {}
+  }, 300);
+</script>
+</body></html>

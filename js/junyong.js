@@ -348,6 +348,30 @@ window.JunyongUI = (function () {
     { name: '三号机组', ccu: 'R260812J0066', cabinets: 3, dev: '3-5号柜' }
   ];
   var stor = null, storSig = '', storTimer = null;
+  /* 服务端每日台账（/daily）：与 AI 助手页同源，能识别并修正坏掉的设备计数器 */
+  var dailyToday = null;   /* { chg, dis, per: { SN: { chg, dis } }, at } */
+  function dailyOf(ccu) {
+    return (dailyToday && dailyToday.per && dailyToday.per[ccu]) || null;
+  }
+  function loadDailyToday() {
+    if (dailyToday && Date.now() - dailyToday.at < 55000) return;
+    if (dailyToday) dailyToday.at = Date.now();      /* 失败也先压住，避免 3 秒一次重试 */
+    fetch('/daily?days=1&site=junyong', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (j) {
+        var d = j && j.list && j.list[0];
+        if (!d || !d.today) return;
+        var per = {};
+        (d.detail || []).forEach(function (x) {
+          if (!x || !x.sn) return;
+          var c = n(x.chg), s = n(x.dis);
+          if (c !== null || s !== null) per[x.sn] = { chg: c, dis: s };
+        });
+        dailyToday = { chg: n(d.chg), dis: n(d.dis), per: per, at: Date.now() };
+        renderStorParts();
+      })
+      .catch(function () {});
+  }
 
   /* 二号机组需量电表（meter-lems-demand）通信故障：只影响需量控制，不影响光伏 / 储能 / 关口读数，
      也不属于电池 / PCS 安全告警。用户要求先不在界面显示；原始告警保留在 alarmsAll 与 MQTT 报文里。 */
@@ -565,6 +589,13 @@ window.JunyongUI = (function () {
       var pvKw = n(st().power_kw);
       if (pvKw !== null) out.load = pvKw + pow + grid;
     }
+    /* 今日充/放优先取服务端 /daily 台账：它按功率积分修正坏计数器
+       （2026-12-13 实测 R260812J0066 放电计数器只记 84 kWh，台账修正为 1383.2），
+       EMS.DayCharge/DayDischarge 只在台账没取到时兜底。 */
+    if (dailyToday) {
+      if (dailyToday.chg !== null) out.dayChg = dailyToday.chg;
+      if (dailyToday.dis !== null) out.dayDis = dailyToday.dis;
+    }
     return out;
   }
 
@@ -575,6 +606,7 @@ window.JunyongUI = (function () {
   /* 3 秒看一眼：数据变了才重画（避免无谓重建导致闪烁） */
   function storTick() {
     readStorage();
+    loadDailyToday();      /* 内部 55 秒节流：每分钟对一次服务端台账 */
     pushHist(storSum());
     var spEl = document.querySelector('#jyPanel .jy-spark');
     if (spEl) spEl.innerHTML = sparkSvg();     /* 数据签名不变时也推进会话曲线 */
@@ -1041,8 +1073,9 @@ window.JunyongUI = (function () {
     ]);
     /* 储能表（AEMS）现场只发了状态帧、没有数据帧，两行 -- 长期占位，按规矩撤掉；
        储能功率本来就用 EMS 的 PCS 汇总，不影响读数 */
+    var dper = dailyOf(g.ccu);        /* 该群今日充/放：服务端台账已修正坏计数器，优先用 */
     var meterStat = kvBox([
-      ['今日充 / 放', fnum(g.dayChg, 1, '') + ' / ' + fnum(g.dayDis, 1, ' 度')],
+      ['今日充 / 放', fnum(dper ? dper.chg : g.dayChg, 1, '') + ' / ' + fnum(dper ? dper.dis : g.dayDis, 1, ' 度')],
       ['关口 · 实时功率', g.gridP == null ? '--' : ((g.gridP >= 0 ? '取电 ' : '送电 ') + Math.abs(g.gridP).toFixed(1) + ' kW')],
       ['关口 · 正向 / 反向电量', fnum(g.gridE1, 0, '') + ' / ' + fnum(g.gridE2, 0, ' kWh')],
       ['系统状态码', g.sysStatus == null ? '--' : ('状态码 ' + g.sysStatus + '（点表未定义枚举，不判正常/异常）')],
@@ -1312,8 +1345,8 @@ window.JunyongUI = (function () {
       + gvTile('累计馈电', fmt(S.gridE2, 0), '度',
         e2Part ? (S.gridE2Known + '/' + totalGroups + ' 群有读数 · 反向') : '三群关口 · 反向',
         e2Part ? 'pcs partial' : 'pcs')
-      + gvTile('今日储能充电', fmt(S.dayChg, 1), '度', '高特 CCU · ' + S.dayKnown + '/3 群', 'ess')
-      + gvTile('今日储能放电', fmt(S.dayDis, 1), '度', '高特 CCU · ' + S.dayKnown + '/3 群', 'ess')
+      + gvTile('今日储能充电', fmt(S.dayChg, 1), '度', dailyToday ? '服务端台账 · 三群合计' : ('高特 CCU · ' + S.dayKnown + '/3 群'), 'ess')
+      + gvTile('今日储能放电', fmt(S.dayDis, 1), '度', dailyToday ? '服务端台账 · 三群合计' : ('高特 CCU · ' + S.dayKnown + '/3 群'), 'ess')
       + gvTile('实时储能功率', fmt(S.power, 1), 'kW',
         S.power == null ? '' : (S.power > .5 ? '放电中' : S.power < -.5 ? '充电中' : '待机'), 'ess')
       + gvTile('今日光伏发电', fmt(s.today_kwh, 1), '度', '阳光云', 'pv')
