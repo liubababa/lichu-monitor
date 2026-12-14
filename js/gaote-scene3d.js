@@ -1570,7 +1570,7 @@ window.GaoteScene3D = (function () {
       const gnum = (gpv === null || gpv === undefined) ? null : Number(gpv);
       const gqv = GaoteService.val('meter-lems-antireflux', 'meter_tot_q');
       const gtxt = gnum === null ? '--' : (Math.abs(gnum) > .5
-        ? (gnum > 0 ? '受电 ' + gnum.toFixed(1) + ' kW' : '送出 ' + Math.abs(gnum).toFixed(1) + ' kW')
+        ? (gnum > 0 ? '买电 ' + gnum.toFixed(1) + ' kW' : '卖电 ' + Math.abs(gnum).toFixed(1) + ' kW')
         : '无交换');
       gl.innerHTML = '<b>并网点</b><i>10kV 上网线路</i><em>' + gtxt + '</em>';
       setCard('grid', '并网点 · 10kV 上网线路', [
@@ -1590,14 +1590,16 @@ window.GaoteScene3D = (function () {
     facOn = disNow;
     /* 关口受电（正 = 从电网取电，负 = 往电网送电）；null = 表没数据，不参与计算 */
     const gridIn = (mv === null || !isFinite(mv)) ? null : Math.max(0, mv);
-    let powerMode = '—', powerModeTxt = '待机', powerModeNote = '储能无充放，厂房由电网供电';
+    /* 厂房浮标只说"厂房自己的电从哪来"：储能充不充电是储能柜的事，不写在厂房上
+       （2026-12-14 用户要求）。详细卡的「当前工况」仍保留完整说法 powerModeCard。 */
+    let powerMode = '—', powerModeTxt = '待机', powerModeCard = '待机', powerModeNote = '储能无充放，厂房由电网供电';
     if (chgNow) {
       const onlyChg = (mv !== null && Math.abs(Math.abs(mv) - Math.abs(pNum)) < Math.max(1.5, Math.abs(pNum) * .08));
       if (onlyChg) {
-        powerMode = '②'; powerModeTxt = '电网只给储能充电';
+        powerMode = '②'; powerModeTxt = '厂房无负荷'; powerModeCard = '电网只给储能充电';
         powerModeNote = '厂房无负荷，关口功率≈储能充电功率';
       } else {
-        powerMode = '①'; powerModeTxt = '电网供电 + 储能充电';
+        powerMode = '①'; powerModeTxt = '电网供电'; powerModeCard = '电网供电 + 储能充电';
         powerModeNote = (mv === null ? '电塔供厂房并给储能充电（关口表暂无数据）' : '电塔供厂房，同时给储能充电');
       }
     } else if (disNow) {
@@ -1617,6 +1619,7 @@ window.GaoteScene3D = (function () {
       } else {
         powerModeTxt = '储能单独供厂房'; powerModeNote = '储能放电直供厂房，关口基本不交换';
       }
+      powerModeCard = powerModeTxt;      /* ③ 的说法本来就只讲厂房，两种文案一致 */
     }
     /* 厂房灯（呼吸灯的基准亮度在这里算，亮暗起伏在 loop 里做）：
        窗格暖光长亮，工厂受电（放电供电）时再亮一档；改进版整体压暗一档，避免过曝 */
@@ -1639,18 +1642,18 @@ window.GaoteScene3D = (function () {
         + (facKw === null ? '-- kW' : f(facKw, 1, ' kW')) + '</i>'
         /* 第三行恒在（同峻涌厂房浮标）：原来没工况时整行不输出，标签高度会跳一下 */
         /* 第三行照峻涌厂房浮标的写法：「工况 ③ · 储能供厂房…」，没工况写原因、没数据写 -- */
-        + '<em>' + (powerMode === '—' ? (mv === null ? '--' : '电网供电 · 无储能工况')
-          : '工况 ' + powerMode + ' · ' + powerModeTxt) + '</em>';
+        /* 甲方看不懂工况编号：浮标只写中文供电关系，编号留给卡片和顶部的「工况说明」页对照 */
+        + '<em>' + (powerMode === '—' ? (mv === null ? '--' : '电网供电') : powerModeTxt) + '</em>';
     }
     if (cardEls.factory) setCard('factory', '厂房（工厂用电）', [
-      ['当前工况', powerMode + ' ' + powerModeTxt],
+      ['当前工况', powerMode + ' ' + powerModeCard],
       ['工况说明', powerModeNote],
       ['厂房进线', facOn
         ? ('储能直供 ' + f(emuP, 1, ' kW') + (gridIn !== null && gridIn > .5 ? ' + 电网 ' + f(gridIn, 1, ' kW') : ''))
         : '由电网供电'],
       ['并网点功率', f(GaoteService.val('meter-lems-antireflux', 'meter_tot_p'), 1, ' kW')],
       ['储能 SOC', f(emuSoc, 1, '%')]
-    ], facOn ? '储能直供中' : powerModeTxt);
+    ], facOn ? '储能直供中' : powerModeCard);
     applyLabelVisibility();
   }
 

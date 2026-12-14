@@ -1649,7 +1649,7 @@ window.SolarScene = (function () {
     const brand = (dv.bcu_brand ? dv.bcu_brand : 'SYL') + ' 电池 + ' + (dv.pcs_brand === 'EJ' ? '恩玖' : (dv.pcs_brand || 'PCS'));
     if (cabLabelEl) {
       cabLabelEl.innerHTML = '<b>储能柜 · 光储一体</b><i>' + f1(cur.storPower) + ' kW</i><em>'
-        + (pModeNow ? ('工况 ' + pModeNow) : (pModeTxtNow || '--')) + ' · SOC ' + Math.round(soc) + '%</em>';
+        + 'SOC ' + Math.round(soc) + '%</em>';
     }
     setCard('storage', '储能柜 · 光储一体（' + brand + '）', [
       ['当前工况', pModeNow ? ('工况 ' + pModeNow + '：' + pModeTxtNow) : (pModeTxtNow || '--')],
@@ -1871,8 +1871,7 @@ window.SolarScene = (function () {
       hospLabelEl.innerHTML = '<b>卫生院（医院用电）</b><i>受电 '
         + (known ? loadEff.toFixed(1) + ' kW' : '--') + '</i><em>'
         + (hosp.length
-          ? '工况 ' + hosp.map(function (x) { return x[0]; }).join('+') + ' · '
-            + hosp.map(function (x) { return x[1].replace('→卫生院', ''); }).join('/') + '供电'
+          ? hosp.map(function (x) { return x[1].replace('→卫生院', ''); }).join('/') + '供电'
           : (known ? '全站待机 · 无进线' : '--')) + '</em>';
     }
     /* 卫生院明细卡（版式对齐旭日东明厂房卡）：受电功率 / 供电来源 / 工况 / 关口 / 储能 SOC */

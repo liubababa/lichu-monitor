@@ -889,7 +889,8 @@ window.JunyongScene = (function () {
     if (c.loadEff == null) return '受电数据不全';
     if (c.loadEff <= .3) return '本群待机 · 无进线';
     var s = loadSources(c);
-    return s.names.length ? ('工况 ' + s.codes.join('+') + ' · ' + s.names.join('/') + '供电')
+    /* 浮标只写中文供电来源，不带工况编号（甲方看不懂编号，2026-12-14 用户要求） */
+    return s.names.length ? (s.names.join('/') + '供电')
       : '本群待机 · 无进线';
   }
 
@@ -956,16 +957,14 @@ window.JunyongScene = (function () {
         u.tagBld.querySelector('em').style.display = '';
       }
       if (u.tagSt) {
-        /* 洙边储能柜浮标同款：第一行带符号功率（正放负充），第二行 工况 · SOC；
-           储能数据没接入时不拿工况去猜，直接写「数据未接入」 */
+        /* 储能柜浮标只写本柜功率与 SOC：整群工况「2+4+6」挂在单柜上会和本柜 SOC 混读，
+           2026-12-14 按用户要求撤掉；只保留数据状态提示（未接入 / 矛盾 / 不全）。 */
         u.tagSt.querySelector('i').textContent = dd.st == null ? '-- kW' : (+dd.st).toFixed(1) + ' kW';
-        var stMode;
-        if (dd.st == null) stMode = '数据未接入';
-        else if (c.dataWarn) stMode = '数据矛盾';
-        else if (c.its.length) stMode = '工况 ' + c.its.join('+');
-        else if (c.hasPv || c.hasSt || c.hasGrid) stMode = c.complete ? '本群待机' : '数据不全';
-        else stMode = '--';
-        u.tagSt.querySelector('em').textContent = stMode + ' · SOC '
+        var stNote = dd.st == null ? '数据未接入'
+          : c.dataWarn ? '数据矛盾'
+          : c.complete ? ''
+          : '数据不全';
+        u.tagSt.querySelector('em').textContent = (stNote ? stNote + ' · ' : '') + 'SOC '
           + (dd.soc == null ? '--%' : Math.round(dd.soc) + '%');
       }
       if (u.tagPv) {
