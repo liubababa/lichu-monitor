@@ -68,3 +68,6 @@ tools/solar.config.server.json
 # 东方日升日升云接入凭据（accessToken / refreshToken）
 tools/risen.config.json
 tools/risen.config.server.json
+
+# 本地网站备份（含服务器配置与密钥，禁止入库）
+backups/
