@@ -313,11 +313,14 @@ async function doLogin(manual) {
         cfg.refreshToken = json.data.refreshToken || cfg.refreshToken;
         cfg.loginScheme = label + ' / type=' + type;
         cfg.loggedInAt = new Date().toISOString();
+        /* 日升云平台有密码有效期：登录响应带 passwordExpireTime（前端据它弹「修改密码」强制框），记下来好提前发现到期 */
+        if (json.data.passwordExpireTime) cfg.passwordExpireTime = json.data.passwordExpireTime;
+        if (json.data.isFirstLogin !== undefined) cfg.isFirstLogin = json.data.isFirstLogin;
         delete cfg.authBlock;
         saveCfg(cfg);
         state.token = cfg.accessToken;
         state.lastError = null;
-        log('自动登录成功（' + cfg.loginScheme + '）');
+        log('自动登录成功（' + cfg.loginScheme + '）' + (cfg.passwordExpireTime ? '　日升云密码有效期至 ' + cfg.passwordExpireTime : ''));
         return true;
       }
       const msg = String(json.msg || json.code);
@@ -778,6 +781,7 @@ const server = http.createServer(async function (req, res) {
         last_poll: state.last, last_error: state.lastError, poll_seconds: OPT.poll,
         auth_blocked: !!blk,
         auth_block: blk ? { reason: blk.reason, msg: blk.msg, retry_after: blk.retryAfter ? new Date(blk.retryAfter).toISOString() : null } : null,
+        password_expire_at: loadCfg().passwordExpireTime || null,
         dir: OPT.dir
       });
     }
