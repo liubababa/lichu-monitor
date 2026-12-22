@@ -85,8 +85,11 @@ function loadCfg() {
   cfg.accessToken = cfg.accessToken || process.env.RISEN_ACCESS_TOKEN || '';
   cfg.refreshToken = cfg.refreshToken || process.env.RISEN_REFRESH_TOKEN || '';
   cfg.tenantId = cfg.tenantId || process.env.RISEN_TENANT_ID || '';
-  cfg.username = cfg.username || process.env.RISEN_USERNAME || '';
-  cfg.password = cfg.password || process.env.RISEN_PASSWORD || '';
+  cfg.username = process.env.RISEN_USERNAME || cfg.username || '';
+  /* 账号密码以环境变量为准：改了 /etc/lichu-risen.env 的 RISEN_PASSWORD 立刻生效。
+     原来写成 cfg.password || env，配置 JSON 里的旧密码会把 env 里的新密码永远盖住，
+     「更新服务器密码后自动恢复」根本走不到（2026-12-22 修）。 */
+  cfg.password = process.env.RISEN_PASSWORD || cfg.password || '';
   if (OPT.plantId) cfg.plantId = OPT.plantId;
   return cfg;
 }
